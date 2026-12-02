@@ -193,7 +193,16 @@ The code is split into focused internal packages:
   it wins. Closing is refused while the task runs: the dock is where the exit
   code is reported, and a hidden failure is worse than a panel that must be
   stopped first. `stopRunOnExit` is `shutdown`'s half, or the task outlives the
-  editor), `locations.go` (the clickable half of a `path:line` row: the parser is
+  editor), `problems.go` (the problems panel: one list over two sources — the LSP
+  diagnostics the editor already pools per open tab, and the `path:line` rows of
+  the **last failed task** (a stopped task is the human's decision, not a
+  failure; a successful run clears them because the list is derived from
+  `runSnap`, not stored). Sorted by file then position, deduped by
+  `(path, line, message)` with the diagnostic winning the collision — it is the
+  row that carries a severity. The filter field is its own pane id
+  (`problems-input`), or `q` would close the panel instead of typing a letter;
+  that is the same split the project-search prompt uses),
+  `locations.go` (the clickable half of a `path:line` row: the parser is
   `run.ParseLocations`, and this file decides whether the path a row names is a
   real file of the project — parse and stat are memoized per row text, because
   the panel repaints at every keystroke. `openLocation` is the single jump:

@@ -605,6 +605,14 @@ type Model struct {
 	// once per distinct row text — the panel repaints on every keystroke.
 	runLocCache map[string]locHit
 
+	// Problems panel: LSP diagnostics of every open tab plus the locations of
+	// the last failed task, in one sorted, filterable list.
+	problemsOpen  bool
+	problemsInput bool
+	problemsSel   int
+	problemsOff   int
+	problemsQ     []rune
+
 	// DAP debug panel (Delve) — the backend is a DAP client or the DBGp
 	// Xdebug client, either of which serves the same panel interface.
 	dapClient             debugBackend

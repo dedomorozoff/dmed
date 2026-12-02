@@ -289,6 +289,7 @@ const (
 	// run dock
 	actRunOpen     keyAct = "run.open"
 	actRunStopTask keyAct = "run.stop-task"
+	actProblems    keyAct = "problems.show"
 
 	// merge
 	actMergeBoth   keyAct = "merge.both"
@@ -415,6 +416,14 @@ var globalBindings = map[string]bindingDef{
 	}, 0},
 	"ctrl+alt+s": {actRunStopTask, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.stopRun()
+		return nil, true
+	}, 0},
+	"ctrl+alt+e": {actProblems, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		if m.problemsOpen {
+			m.closeProblems()
+		} else {
+			m.openProblems()
+		}
 		return nil, true
 	}, 0},
 	"alt+t": {actViewTerminal, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -1331,6 +1340,11 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			m.cancelFixRequest()
 		}
 		return nil, true
+	}
+	// The problems panel sits above the run dock: both are bottom docks, and
+	// the one opened deliberately takes the keyboard first.
+	if m.problemsOpen {
+		return m.handleProblems(s, msg), true
 	}
 	// The run dock is the last pane claim: every modal above wins, and an
 	// unfocused dock leaves the key to the editor.

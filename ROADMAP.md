@@ -1211,7 +1211,7 @@ loop — edit → run → read the failure → jump to the line.
       elapsed time, repeat/stop (`Ctrl+Alt+S`), palette entries.
 - [x] Clickable locations in the dock and in the terminal output; `Enter`/click
       opens the file at the line.
-- [ ] Problems panel: LSP diagnostics of every open tab plus the locations of a
+- [x] Problems panel: LSP diagnostics of every open tab plus the locations of a
       failed task, sorted, filterable, `Enter` to jump; `Alt+E` stays the walk.
 - [ ] Workspace symbols (`Ctrl+Alt+T`, `workspace/symbol`), with the server
       capability checked and slow replies stamped.

@@ -55,6 +55,14 @@ func (m *Model) getPaletteCommands() []commandItem {
 		{id: "run_close", title: "cmd.run_close_t", desc: "cmd.run_close_d", action: func(m *Model) tea.Cmd { m.closeRun(); return nil }},
 		{id: "run_open_loc", title: "cmd.run_loc_t", desc: "cmd.run_loc_d", action: func(m *Model) tea.Cmd { m.openRunLocation(); return nil }},
 		{id: "term_open_loc", title: "cmd.term_loc_t", desc: "cmd.term_loc_d", action: func(m *Model) tea.Cmd { m.openTerminalLocationAtCursor(); return nil }},
+		{id: "problems", title: "cmd.problems_t", desc: "cmd.problems_d", action: func(m *Model) tea.Cmd {
+			if m.problemsOpen {
+				m.closeProblems()
+			} else {
+				m.openProblems()
+			}
+			return nil
+		}},
 		{id: "undo", title: "cmd.undo_t", desc: "cmd.undo_d", action: func(m *Model) tea.Cmd { m.cur().buf.Undo(); return nil }},
 		{id: "redo", title: "cmd.redo_t", desc: "cmd.redo_d", action: func(m *Model) tea.Cmd { m.cur().buf.Redo(); return nil }},
 		{id: "uppercase", title: "cmd.uppercase_t", desc: "cmd.uppercase_d", action: func(m *Model) tea.Cmd { m.uppercaseActive(); return nil }},

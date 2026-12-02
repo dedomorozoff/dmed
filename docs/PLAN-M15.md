@@ -1,9 +1,9 @@
 # dmed — M15: the run → problems → jump loop
 
-Status: **steps 1–4 implemented** (2026-12-02): `internal/run`, the `[run]`
-section, the run dock and the clickable `file:line` rows exist and are tested;
-the problems panel and workspace symbols follow. ROADMAP.md tracks the
-remaining boxes.
+Status: **steps 1–5 implemented** (2026-12-02): `internal/run`, the `[run]`
+section, the run dock, the clickable `file:line` rows and the problems panel
+exist and are tested; workspace symbols follow. ROADMAP.md tracks the remaining
+boxes.
 
 ## Why this milestone
 

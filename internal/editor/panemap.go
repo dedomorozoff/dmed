@@ -507,6 +507,25 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "run.top", chords: []string{"home", "g"}},
 		{act: "run.bottom", chords: []string{"end", "G"}},
 	},
+	// problems
+	"problems": {
+		{act: "problems.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "problems.filter", chords: []string{"/"}},
+		{act: "problems.enter", chords: []string{"enter"}},
+		{act: "problems.up", chords: []string{"up", "k"}},
+		{act: "problems.down", chords: []string{"down", "j"}},
+		{act: "problems.page-up", chords: []string{"pgup"}},
+		{act: "problems.page-down", chords: []string{"pgdown"}},
+		{act: "problems.top", chords: []string{"home", "g"}},
+		{act: "problems.bottom", chords: []string{"end", "G"}},
+	},
+	// The filter field is its own pane, like the project-search prompt: while
+	// it owns the keyboard a letter is text, not the command it would name.
+	"problems-input": {
+		{act: "problems-input.cancel", chords: []string{"esc"}, flags: protected},
+		{act: "problems-input.apply", chords: []string{"enter"}},
+		{act: "problems-input.erase", chords: []string{"backspace"}},
+	},
 	// dap
 	"dap": {
 		{act: "dap.close", chords: []string{"esc"}, flags: protected},
