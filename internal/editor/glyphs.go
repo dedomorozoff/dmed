@@ -21,6 +21,7 @@ type glyphSet struct {
 	corner     string // └         tree branch to the last child
 	expand     string // ▸         collapsed folder / variable
 	collapse   string // ▾         expanded folder
+	sticky     string // ↥         pinned context header
 	stop       string // ▶         execution point / reviewing task
 	breakpt    string // ●         verified breakpoint / current branch
 	breakptO   string // ○         rejected breakpoint
@@ -53,6 +54,7 @@ var unicodeGlyphs = glyphSet{
 	corner:     "└",
 	expand:     "▸",
 	collapse:   "▾",
+	sticky:     "↥",
 	stop:       "▶",
 	breakpt:    "●",
 	breakptO:   "○",
@@ -85,6 +87,7 @@ var asciiGlyphs = glyphSet{
 	corner:     "\\",
 	expand:     ">",
 	collapse:   "v",
+	sticky:     "^",
 	stop:       ">",
 	breakpt:    "*",
 	breakptO:   "o",

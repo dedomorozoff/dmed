@@ -27,6 +27,10 @@ AI is part of the workflow, not the point of it: agents read, propose and run �
 - **Syntax highlighting** (Chroma) for 100+ languages, styles configurable (`syntax_theme`)
   and recolourable token by token (`[theme]`, with a live preview), streamed in the background
 - **Code folding** (`Alt+C`/`Alt+O`, gutter chevrons, mouse-driven, hidden-line counts)
+- **Sticky context** (`Alt+V`, `[editor] sticky_scroll`): the headers of the
+  blocks around the viewport stay pinned above it — the function, the loop, the
+  class you are inside never scroll out of sight. Click a pinned header to jump
+  to it.
 - **Find & replace** in file (`Ctrl+F`/`Ctrl+H`) with regex; `F3`/`Shift+F3` walk matches
 - **Word wrap** (`Alt+Z`), sticky goal column, move lines (`Alt+↑/↓`), duplicate/delete line, `Ctrl+/` toggle comment
 - **Fuzzy file finder** (`Ctrl+O`/`F3`) over the project tree
@@ -264,6 +268,7 @@ tab_width = 4
 syntax_theme = monokai      # any chroma style name
 line_numbers = true
 word_wrap = false           # wrap long lines to pane width (Alt+Z toggles)
+sticky_scroll = true        # pin enclosing block headers above the viewport (Alt+V toggles)
 skipped_dirs = .git,node_modules,vendor
 
 [ai]                        # everything below defaults sensibly; the wizard writes it

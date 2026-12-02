@@ -252,6 +252,14 @@ The code is split into focused internal packages:
   signature. Folding from inside must then move the caret onto the block's
   start line: `clampScroll` forces any block hiding the caret open again, so a
   caret left inside would undo the fold it just made),
+  `sticky.go` (the headers pinned above a scrolled viewport: the enclosing
+  chain of the first visible line, capped at two rows and dimmed. The chain
+  reuses the fold scan — `foldRanges` records each block's parent start, so a
+  line resolves through one binary search and one link per nesting level — and
+  the rows are painted, never inserted into `dispRows`: they take their height
+  out of the pane through `clampPaneOffset`, `maxScrollOffset` and the click
+  mapping. `[editor] sticky_scroll` is the startup value; the toggle is
+  session-only, like word wrap),
   `tools.go` (agent tools:
   READ/SEARCH/LIST_DIR/GLOB/RUN/REPLACE/EDIT), `tools_fs.go` (shared project
   walk plus the LIST_DIR/GLOB tools), `tools_core.go` (`toolEnv`: the TUI-free

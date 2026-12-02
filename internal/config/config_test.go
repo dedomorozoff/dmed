@@ -161,6 +161,37 @@ model = llama3
 	}
 }
 
+func TestLoadStickyScroll(t *testing.T) {
+	cfg := Defaults()
+	if !cfg.Editor.StickyScroll {
+		t.Error("sticky_scroll should default to true")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	if err := os.WriteFile(path, []byte("[editor]\nsticky_scroll = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadFile(path, &cfg)
+	if cfg.Editor.StickyScroll {
+		t.Error("sticky_scroll = true, want the file's false")
+	}
+
+	// Search-everywhere lists the key with the value the editor is using.
+	found := false
+	for _, s := range Settings(cfg) {
+		if s.Section == "editor" && s.Key == "sticky_scroll" {
+			found = true
+			if s.Value != "false" {
+				t.Errorf("sticky_scroll setting = %q, want false", s.Value)
+			}
+		}
+	}
+	if !found {
+		t.Error("Settings does not list sticky_scroll")
+	}
+}
+
 func TestLoadProjectOverridesGlobal(t *testing.T) {
 	globalDir := t.TempDir()
 	globalPath := filepath.Join(globalDir, ".dmed.conf")

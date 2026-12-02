@@ -1173,6 +1173,29 @@ cross-build. The cheap part first:
       synchronous as before, being the places plugins hook directly into the
       UI flow.
 
+### M14 — the viewport
+- [x] **Sticky context**: while a pane is scrolled into a block, the headers of
+      the blocks around the viewport stay pinned above it (up to two rows,
+      outermost first), so the function or class the code belongs to never
+      scrolls out of sight. The chain comes from the indentation fold scan
+      (`foldParents` records the enclosing block at scan time, so the walk is
+      one binary search plus one link per level), and the rows are painted, not
+      inserted into the display-row list: folding, wrapping, the gutter and
+      every scroll path keep their meaning. The row under the top edge names
+      the scope; a blank top line falls through to the first non-blank row, and
+      a folded block's summary row (which paints only "N lines hidden") pins the
+      header it belongs to instead of replacing it. A block's closing brace
+      still belongs to it. Pinned rows take their height out of the pane
+      viewport
+      (`clampPaneOffset`, the wheel bound, click hit-testing), dim their syntax
+      and mark the gutter with `↥`; a click on one jumps to that declaration.
+      `[editor] sticky_scroll` (default on) sets the startup value, `Alt+V` and
+      the palette toggle it for the session, and terminals that cannot carry
+      alt chords reach it through the palette. Unit tests pin the chain, the
+      blank-gap and closing-brace rules, the shifted viewport, click mapping and
+      the caret clamp; `tests/tui` scrolls a real 122-line file and asserts the
+      header on the first painted row.
+
 ## Tech debt left by the October audit
 
 The 2026-10-01 audit plan (`docs/IMPROVEMENT-PLAN.md`, v0.8.3, rev `1b0c9b3`)

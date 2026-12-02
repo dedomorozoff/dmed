@@ -351,6 +351,7 @@ const (
 	actViewTerminal keyAct = "view.terminal"
 	actViewTree     keyAct = "view.tree"
 	actViewWordWrap keyAct = "view.word-wrap"
+	actViewSticky   keyAct = "view.sticky"
 )
 
 // globalBindings answer regardless of which pane or overlay has focus: the
@@ -618,6 +619,10 @@ var editorBindings = map[string]bindingDef{
 	}, 0},
 	"alt+z": {actViewWordWrap, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.toggleWordWrap()
+		return nil, true
+	}, 0},
+	"alt+v": {actViewSticky, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.toggleSticky()
 		return nil, true
 	}, 0},
 	"alt+b": {actGitBlame, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {

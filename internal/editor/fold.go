@@ -47,6 +47,11 @@ func (t *tab) foldRanges(tabW int) []foldRange {
 	}
 	var stack []open
 	var rs []foldRange
+	// parents maps a block's start line to the start line of the block that
+	// encloses it (-1 at the top level). The sticky context needs the whole
+	// enclosing chain of one line, and a parent link is what makes that walk
+	// independent of how many blocks precede it in the file.
+	parents := map[int]int{}
 	lastNonBlank := -1
 	for i := 0; i < n; i++ {
 		if ind[i] < 0 {
@@ -56,6 +61,11 @@ func (t *tab) foldRanges(tabW int) []foldRange {
 			top := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			if lastNonBlank > top.start {
+				parent := -1
+				if len(stack) > 0 {
+					parent = stack[len(stack)-1].start
+				}
+				parents[top.start] = parent
 				rs = append(rs, foldRange{start: top.start, end: lastNonBlank})
 			}
 		}
@@ -66,6 +76,11 @@ func (t *tab) foldRanges(tabW int) []foldRange {
 		top := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if lastNonBlank > top.start {
+			parent := -1
+			if len(stack) > 0 {
+				parent = stack[len(stack)-1].start
+			}
+			parents[top.start] = parent
 			rs = append(rs, foldRange{start: top.start, end: lastNonBlank})
 		}
 	}
@@ -81,6 +96,7 @@ func (t *tab) foldRanges(tabW int) []foldRange {
 		}
 	}
 	t.foldCached = rs
+	t.foldParents = parents
 	t.foldText = text
 	t.foldTabW = tabW
 	return rs

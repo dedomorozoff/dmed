@@ -69,6 +69,7 @@ type tab struct {
 	wrapTabW      int
 	wrapText      string
 	foldCached    []foldRange // indentation fold blocks, cached like wrapSegs
+	foldParents   map[int]int // block start -> enclosing block start (-1 at top level)
 	foldText      string
 	foldTabW      int
 	folds         map[int]bool // folded block start lines; nil = nothing folded
@@ -329,10 +330,16 @@ type Model struct {
 	panes      []pane
 	layout     splitLayout
 	activePane int
-	width      int
-	height     int
-	msg        string
-	Version    string
+	// sticky pins the enclosing block headers above the viewport while the
+	// pane is scrolled into a block. It is a view preference ([editor]
+	// sticky_scroll), initialised from the config and toggled at runtime;
+	// stickyTouched keeps a hot reload from undoing that toggle.
+	sticky        bool
+	stickyTouched bool
+	width         int
+	height        int
+	msg           string
+	Version       string
 
 	// imgPending keeps the animation-tick chain single: every message asks for
 	// a tick and without it each of them would start another chain.
@@ -991,6 +998,7 @@ func New(paths ...string) Model {
 		m.tabs = append(m.tabs, tab{buf: buffer.New()})
 	}
 	m.cfg = config.Load(m.root)
+	m.sticky = m.cfg.Editor.StickyScroll
 	m.keys = ResolveKeys(m.cfg)
 	m.mcpFP = m.mcpFingerprint()
 	// An update check fires once at startup when the user has not disabled it.
@@ -1373,6 +1381,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Hot-reload config when .dmed.conf changes
 		if strings.HasSuffix(path, ".dmed.conf") {
 			m.cfg = config.Load(m.root)
+			if !m.stickyTouched {
+				m.sticky = m.cfg.Editor.StickyScroll
+			}
 			m.keys = ResolveKeys(m.cfg)
 			m.tr = i18n.New(i18n.Resolve(m.cfg.UI.Lang))
 			// A new highlighter is built from the style and the [theme] rules. The
@@ -1900,35 +1911,13 @@ func (m *Model) clampScroll() {
 	if p.wordWrap {
 		expCol := visCol(t.buf.LineAt(cur), t.buf.Col(), tabW)
 		row := dispCursorRow(d, cur, expCol)
-		if row < p.offsetY {
-			p.offsetY = row
-		}
-		if row >= p.offsetY+h {
-			p.offsetY = row - h + 1
-		}
-		if maxOff := len(d) - h; p.offsetY > maxOff {
-			p.offsetY = maxOff
-		}
-		if p.offsetY < 0 {
-			p.offsetY = 0
-		}
+		m.clampPaneOffset(m.activePane, p, d, row)
 		p.offsetX = 0
 		return
 	}
 	if h > 0 && len(d) > 0 {
 		row := dispCursorRow(d, cur, 0)
-		if row < p.offsetY {
-			p.offsetY = row
-		}
-		if row >= p.offsetY+h {
-			p.offsetY = row - h + 1
-		}
-		if maxOff := len(d) - h; p.offsetY > maxOff {
-			p.offsetY = maxOff
-		}
-		if p.offsetY < 0 {
-			p.offsetY = 0
-		}
+		m.clampPaneOffset(m.activePane, p, d, row)
 	}
 	w := m.paneContentWidth(m.activePane)
 	if w <= 0 {
@@ -1941,6 +1930,64 @@ func (m *Model) clampScroll() {
 	if x >= p.offsetX+w {
 		p.offsetX = x - w + 1
 	}
+}
+
+// clampPaneOffset scrolls the pane just enough to keep row visible, taking the
+// sticky context rows out of the available height. The loop runs to a fixed
+// point: moving the offset can reveal a header, which costs a row, which may
+// push the cursor one row further down. Pin count is capped at two, so a
+// couple of passes settle it.
+func (m *Model) clampPaneOffset(paneIdx int, p *pane, d []dispRow, row int) {
+	// The height the pane actually paints, not the caller's idea of it: a pane
+	// in a split gives one row to its status line, and the clamp has to agree
+	// with renderPaneRows or the caret can land on a row nobody draws.
+	visible := m.paneContentHeight(paneIdx)
+	for pass := 0; pass < 3; pass++ {
+		eff := visible - len(m.stickyLines(paneIdx, d, visible))
+		if eff < 1 {
+			eff = 1
+		}
+		if row < p.offsetY {
+			p.offsetY = row
+		}
+		if row >= p.offsetY+eff {
+			p.offsetY = row - eff + 1
+		}
+		if maxOff := len(d) - eff; p.offsetY > maxOff {
+			p.offsetY = maxOff
+		}
+		if p.offsetY < 0 {
+			p.offsetY = 0
+		}
+	}
+}
+
+// maxScrollOffset is the last offset a pane may scroll to: the final display
+// row has to end up above the bottom edge, and the sticky rows take their share
+// of that edge. The wheel needs the bound without moving the cursor, which is
+// what clampScroll does.
+func (m Model) maxScrollOffset(paneIdx int, disp []dispRow) int {
+	h := m.paneContentHeight(paneIdx)
+	// Reach a fixed point: the candidate offset decides which headers are
+	// pinned, and those rows decide how far the last line may sit from the
+	// bottom. Pin count is capped at two, so this settles in a couple of
+	// passes; the bound is never allowed to decrease, which keeps it monotone.
+	off := max(0, len(disp)-h)
+	for pass := 0; pass < 3; pass++ {
+		visible := h - len(m.stickyLinesAt(paneIdx, disp, h, off))
+		if visible < 1 {
+			visible = 1
+		}
+		next := len(disp) - visible
+		if next < 0 {
+			next = 0
+		}
+		if next <= off {
+			break
+		}
+		off = next
+	}
+	return off
 }
 
 // toggleComment comments or uncomments the current line(s) using the comment
