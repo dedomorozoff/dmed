@@ -192,6 +192,26 @@ func TestLoadStickyScroll(t *testing.T) {
 	}
 }
 
+func TestLoadRunSection(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	content := "[run]\ntest = go test ./...\nlint = go vet ./...\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Defaults()
+	loadFile(path, &cfg)
+	if len(cfg.Run.Tasks) != 2 {
+		t.Fatalf("tasks = %+v, want two", cfg.Run.Tasks)
+	}
+	if got := cfg.Run.Tasks["test"]; got != "go test ./..." {
+		t.Errorf("test = %q", got)
+	}
+	if got := cfg.Run.Tasks["lint"]; got != "go vet ./..." {
+		t.Errorf("lint = %q", got)
+	}
+}
+
 func TestLoadProjectOverridesGlobal(t *testing.T) {
 	globalDir := t.TempDir()
 	globalPath := filepath.Join(globalDir, ".dmed.conf")

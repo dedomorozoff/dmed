@@ -417,6 +417,14 @@ The code is split into focused internal packages:
   from TODO_WRITE, `Merge` from TODO_SET (ticks a known step instead of
   appending a duplicate), `Render` is the single text both the model and the
   chat panel show.
+- `internal/run/` — the tasks the human runs (`[run]`), TUI-free: detection from
+  the project's marker files, a streaming process runner whose output is a ring
+  bounded by lines and bytes (the dropped count rides the snapshot, so a flood
+  cannot block the shell), a process-tree stop per platform, and the
+  `file:line[:col]` parser for output links (the dock and the terminal are its
+  two callers). A `[run]`
+  command is the user's own, so `allow_run` does not gate it; the model keeps
+  its gated RUN tool and cannot start a task.
 - `internal/ask/` — questions the model asks the user: `Queue.Next` pushes,
   `Answer`/`Cancel` resolve by id, so a round that asks twice keeps both.
 - `internal/mcp/` — the MCP client (external tool servers): JSON-RPC 2.0 over an

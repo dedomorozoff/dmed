@@ -21,6 +21,7 @@ type Config struct {
 	LSP     LSPConfig
 	Keys    KeysConfig
 	Theme   ThemeConfig
+	Run     RunConfig
 }
 
 // ThemeConfig is the [theme] section: the user's colours on top of a chroma
@@ -94,6 +95,18 @@ type LSPConfig struct {
 	// line ("gopls", "pyright-langserver --stdio"). An empty command removes
 	// the language; entries only add or replace, the built-ins stay.
 	Languages map[string]string
+}
+
+// RunConfig is the [run] section: the tasks the human runs from the editor.
+//
+// The key is the task name and the value the shell command line, executed in
+// the project root. The grammar is open-ended like [keys] and [theme] — config
+// keeps every name as written (lower-cased by the INI reader, as all keys are)
+// and never decides whether the command makes sense. Whether a task may run is
+// not a config question either: these are the user's own commands, not the
+// model's, so allow_run does not gate them.
+type RunConfig struct {
+	Tasks map[string]string
 }
 
 // KeysConfig is the [keys] section: the commands the user renamed.
@@ -861,6 +874,17 @@ func loadFile(path string, cfg *Config) {
 		}
 		for token, v := range s {
 			cfg.Theme.Tokens[token] = v
+		}
+	}
+
+	// [run] — task name = shell command, run in the project root. Open-ended:
+	// the name is the user's label and the command is theirs to write.
+	if s, ok := sections["run"]; ok {
+		if cfg.Run.Tasks == nil {
+			cfg.Run.Tasks = make(map[string]string, len(s))
+		}
+		for name, command := range s {
+			cfg.Run.Tasks[name] = command
 		}
 	}
 }

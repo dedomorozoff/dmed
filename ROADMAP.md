@@ -1196,6 +1196,28 @@ cross-build. The cheap part first:
       the caret clamp; `tests/tui` scrolls a real 122-line file and asserts the
       header on the first painted row.
 
+### M15 — the run → problems → jump loop
+Plan: [`docs/PLAN-M15.md`](docs/PLAN-M15.md) (proposed 2026-12-02). The editor
+can edit, navigate and debug, but a human cannot run a task: `RUN` is the
+model's gated tool (30 s, 8 KiB, no panel). This milestone closes the daily
+loop — edit → run → read the failure → jump to the line.
+- [x] `internal/run`: project task detection (`go.mod`, `Cargo.toml`,
+      `package.json`, `Makefile`, `pyproject.toml`), a streaming runner with a
+      bounded output ring and a process-tree stop, and the `file:line[:col]`
+      parser the dock and the terminal will share (wired by the items below).
+- [x] `[run]` config section (name = command, open-ended, no gate: these are
+      the human's commands) with the detected tasks as fallback.
+- [ ] Run dock: task picker (`Ctrl+Alt+B`), streamed output, exit code and
+      elapsed time, repeat/stop (`Ctrl+Alt+S`), palette entries.
+- [ ] Clickable locations in the dock and in the terminal output; `Enter`/click
+      opens the file at the line.
+- [ ] Problems panel: LSP diagnostics of every open tab plus the locations of a
+      failed task, sorted, filterable, `Enter` to jump; `Alt+E` stays the walk.
+- [ ] Workspace symbols (`Ctrl+Alt+T`, `workspace/symbol`), with the server
+      capability checked and slow replies stamped.
+- [ ] Docs: README and the man page for the shipped-but-undocumented LSP extras
+      (hover, references, outline, diagnostic walk) and for Run.
+
 ## Tech debt left by the October audit
 
 The 2026-10-01 audit plan (`docs/IMPROVEMENT-PLAN.md`, v0.8.3, rev `1b0c9b3`)
