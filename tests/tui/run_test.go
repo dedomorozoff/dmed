@@ -73,3 +73,42 @@ func TestRunTaskDockPrintsThroughThePalette(t *testing.T) {
 	s.Press("ctrl+q")
 	s.WaitExit(settleWait)
 }
+
+// TestRunEnterJumpsToTheReportedLine runs a task that prints a compiler-style
+// location and presses Enter in the dock: the editor opens that file with the
+// caret on that line. This is the loop the milestone exists for — run, read the
+// failure, land on it — driven through the pty, with the status bar as the
+// proof the caret moved.
+func TestRunEnterJumpsToTheReportedLine(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".dmed.conf", "[run]\nfail = echo main.go:3:1: undefined: boom\n")
+	writeFile(t, dir, "main.go", "package main\n\nfunc main() {\n\tboom()\n}\n")
+	writeFile(t, dir, "note.txt", "x\n")
+
+	s := Start(t, Options{Dir: dir, Args: []string{"note.txt"}})
+	s.WaitFor("note.txt", settleWait)
+
+	s.Press("ctrl+p")
+	s.Type("run fail")
+	s.WaitFor("Run: fail", settleWait)
+	s.Press("enter")
+	s.WaitAbsent("Run: fail", settleWait)
+	s.WaitFor("undefined: boom", settleWait)
+
+	// The dock owns the keyboard after a start, so Enter goes to the row the
+	// cursor lands on: the last one, where the failure was printed.
+	s.Press("enter")
+	s.WaitFor("Ln 3", settleWait)
+
+	rows := s.Rows()
+	if !strings.Contains(s.Screen(), "func main()") {
+		// The tab bar carries the file name; the buffer carries the source.
+		t.Fatalf("main.go did not open:\n%s", s.Screen())
+	}
+	if len(rows) == 0 || !strings.Contains(rows[0], "main.go") {
+		t.Fatalf("the active tab is not main.go: %q", rows[0])
+	}
+
+	s.Press("ctrl+q")
+	s.WaitExit(settleWait)
+}

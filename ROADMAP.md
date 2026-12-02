@@ -1209,7 +1209,7 @@ loop — edit → run → read the failure → jump to the line.
       the human's commands) with the detected tasks as fallback.
 - [x] Run dock: task picker (`Ctrl+Alt+B`), streamed output, exit code and
       elapsed time, repeat/stop (`Ctrl+Alt+S`), palette entries.
-- [ ] Clickable locations in the dock and in the terminal output; `Enter`/click
+- [x] Clickable locations in the dock and in the terminal output; `Enter`/click
       opens the file at the line.
 - [ ] Problems panel: LSP diagnostics of every open tab plus the locations of a
       failed task, sorted, filterable, `Enter` to jump; `Alt+E` stays the walk.

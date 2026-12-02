@@ -397,11 +397,19 @@ func TestPaletteRanksTitleMatchesAboveDescriptions(t *testing.T) {
 	if len(hits) < 2 {
 		t.Fatalf("expected several hits for \"term\", got %d", len(hits))
 	}
-	if hits[0].id != "terminal" {
-		ids := make([]string, 0, len(hits))
-		for _, h := range hits {
-			ids = append(ids, h.id)
+	// The rule, not one command's rank: every title hit comes before the
+	// first item that only matched its tooltip.
+	seenDescOnly := false
+	for _, h := range hits {
+		if fuzzyScore("term", m.cmdTitle(h)) >= 0 {
+			if seenDescOnly {
+				t.Fatalf("title hit %q ranked below a description-only hit", h.id)
+			}
+			continue
 		}
-		t.Fatalf("title hit not first: %v", ids)
+		seenDescOnly = true
+	}
+	if !seenDescOnly {
+		t.Fatal("no description-only hit in the fixture; the rule is untested")
 	}
 }

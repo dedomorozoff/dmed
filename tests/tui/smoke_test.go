@@ -88,7 +88,10 @@ func TestTerminalRoundTripThroughThePalette(t *testing.T) {
 
 	s.Press("ctrl+p")
 	// Filtered: with an empty query the command is far down a list of dozens.
-	s.Type("term")
+	// The query names the title, not the topic: "term" alone has two honest
+	// answers now that the palette can also open a location printed in the
+	// panel, and the top row of an ambiguous query is not this test's subject.
+	s.Type("toggle term")
 	s.WaitFor("View: Toggle Terminal", settleWait)
 
 	s.Press("enter")

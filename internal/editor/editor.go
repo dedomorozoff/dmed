@@ -600,6 +600,10 @@ type Model struct {
 	runSnap  run.Snapshot
 	runGen   int
 	runOff   int // lines scrolled back from the tail; 0 follows the output
+	runSel   int // cursor line in the ring; -1 is "no cursor yet"
+	// runLocCache answers "is the path on this row a file of the project?"
+	// once per distinct row text — the panel repaints on every keystroke.
+	runLocCache map[string]locHit
 
 	// DAP debug panel (Delve) — the backend is a DAP client or the DBGp
 	// Xdebug client, either of which serves the same panel interface.
@@ -958,6 +962,7 @@ func New(paths ...string) Model {
 		diffCh:                make(chan tea.Msg, 8),
 		chatThreadPos:         -1,
 		chatPromptIdx:         -1,
+		runSel:                -1,
 		todo:                  todo.New(),
 		asks:                  ask.NewQueue(),
 		updateCh:              make(chan tea.Msg, 8),

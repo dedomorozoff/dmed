@@ -134,6 +134,13 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 	termArea := m.termOpen && y >= m.termStartRow()+1 && y < m.termStartRow()+m.termExtraRows()
 	chatArea := m.chatOpen && x >= m.width-m.rightRailWidth()
 	if termArea && !chatArea {
+		// Ctrl+Click is the editor's, not the shell's: a terminal prints
+		// `path:line` and the reader wants the file. A full-screen program
+		// that asked for the mouse keeps its clicks.
+		if left && msg.Mod&tea.ModCtrl != 0 && !m.termAppOwnsMouse() {
+			m.openTerminalLocationAt(y - m.termStartRow() - 1)
+			return nil
+		}
 		if msg.Mod&tea.ModShift != 0 && left {
 			m.startTermSelection(y-m.termStartRow()-1, x)
 			m.dragTerm = true
@@ -161,6 +168,13 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		m.termFocus = false
 		m.chatFocus = false
 		m.msg = ""
+		if left {
+			// The clicked row becomes the cursor: the line Enter would open
+			// must be the line under the pointer.
+			if idx, ok := m.runRowAt(y); ok {
+				m.runSelect(idx)
+			}
+		}
 		return nil
 	}
 	if handled, cmd := m.clickDebugPanel(x, y, dbl); handled {

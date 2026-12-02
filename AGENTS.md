@@ -193,7 +193,16 @@ The code is split into focused internal packages:
   it wins. Closing is refused while the task runs: the dock is where the exit
   code is reported, and a hidden failure is worse than a panel that must be
   stopped first. `stopRunOnExit` is `shutdown`'s half, or the task outlives the
-  editor), `terminal.go` (the persistent shell; the reader
+  editor), `locations.go` (the clickable half of a `path:line` row: the parser is
+  `run.ParseLocations`, and this file decides whether the path a row names is a
+  real file of the project — parse and stat are memoized per row text, because
+  the panel repaints at every keystroke. `openLocation` is the single jump:
+  `pushJump` first, then `focusOrOpen`, the caret, `clampScroll`. A row whose
+  file is missing stays plain text: underlining it would advertise a jump Enter
+  cannot make. `Ctrl+Click` in the terminal panel and the palette's
+  "Terminal: Open Location at Cursor" route through the same pair — a
+  full-screen application that asked for the mouse keeps its clicks),
+  `terminal.go` (the persistent shell; the reader
   feeds child output through `termquery.go`, whose `termResponder` answers the
   capability queries a program blocks on before it paints — fish waits ten
   seconds on its primary device attribute query without a reply), `chat.go`

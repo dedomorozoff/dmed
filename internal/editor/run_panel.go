@@ -139,6 +139,8 @@ func (m *Model) startRun(task run.Task) tea.Cmd {
 	m.runOpen = true
 	m.runFocus = true
 	m.runOff = 0
+	m.runSel = -1
+	m.runLocCache = map[string]locHit{}
 	m.msg = m.t("msg.run_started", task.Name)
 	return waitForRun(s, gen)
 }
@@ -160,6 +162,11 @@ func (m *Model) handleRunUpdate(msg runUpdateMsg) tea.Cmd {
 		return nil
 	}
 	m.runSnap = msg.snap
+	// A reader who put the cursor on a row keeps it while the task streams:
+	// following the tail would carry the line Enter opens off the screen.
+	if m.runSel >= 0 {
+		m.runEnsureVisible()
+	}
 	if msg.snap.Running {
 		return waitForRun(m.runSess, msg.gen)
 	}
@@ -220,24 +227,41 @@ func (m *Model) handleRun(s string, _ tea.KeyPressMsg) tea.Cmd {
 		if m.runSess != nil {
 			return m.startRun(m.runSnap.Task)
 		}
+	case "run.enter":
+		m.openRunLocation()
 	case "run.up":
-		m.runScroll(1)
+		m.runMove(-1)
 	case "run.down":
-		m.runScroll(-1)
+		m.runMove(1)
 	case "run.page-up":
-		m.runScroll(m.runBodyRows())
+		m.runMove(-m.runBodyRows())
 	case "run.page-down":
-		m.runScroll(-m.runBodyRows())
+		m.runMove(m.runBodyRows())
 	case "run.top":
-		m.runOff = m.runMaxOff()
+		m.runSelect(0)
 	case "run.bottom":
-		m.runOff = 0
+		m.runSelect(len(m.runSnap.Lines) - 1)
 	}
 	return nil
 }
 
 func (m Model) runBodyRows() int {
 	return m.runPanelHeight() - 1
+}
+
+// runRowAt maps a screen row onto the ring: the panel's first row is the
+// header, so the body starts one row below it.
+func (m Model) runRowAt(y int) (int, bool) {
+	idx := y - m.runStartRow() - 2
+	if idx < 0 || idx >= m.runBodyRows() {
+		return 0, false
+	}
+	n := len(m.runSnap.Lines)
+	line := n - m.runOff - m.runBodyRows() + idx
+	if line < 0 || line >= n {
+		return 0, false
+	}
+	return line, true
 }
 
 // runOff counts lines scrolled back from the tail: 0 follows the output, the
@@ -252,6 +276,61 @@ func (m Model) runMaxOff() int {
 
 func (m *Model) runScroll(delta int) {
 	m.runOff += delta
+	if m.runOff < 0 {
+		m.runOff = 0
+	}
+	if max := m.runMaxOff(); m.runOff > max {
+		m.runOff = max
+	}
+}
+
+// runSelect puts the cursor on one line of the ring and scrolls the view far
+// enough to show it. The cursor is separate from the scroll offset: the wheel
+// moves the window without moving the line Enter would open, the way the other
+// panels behave.
+func (m *Model) runSelect(idx int) {
+	n := len(m.runSnap.Lines)
+	if n == 0 {
+		return
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	if idx > n-1 {
+		idx = n - 1
+	}
+	m.runSel = idx
+	m.runEnsureVisible()
+}
+
+// runMove walks the cursor. The first press without a cursor lands on the last
+// line — where a failure is printed — rather than at the top of a log the user
+// would have to walk down.
+func (m *Model) runMove(delta int) {
+	n := len(m.runSnap.Lines)
+	if n == 0 {
+		return
+	}
+	if m.runSel < 0 {
+		m.runSelect(n - 1)
+		return
+	}
+	m.runSelect(m.runSel + delta)
+}
+
+// runEnsureVisible scrolls the smallest amount that brings the cursor into the
+// window. The visible lines are [n-off-body, n-off).
+func (m *Model) runEnsureVisible() {
+	n, body := len(m.runSnap.Lines), m.runBodyRows()
+	if m.runSel < 0 || n == 0 {
+		return
+	}
+	if m.runSel >= n-m.runOff {
+		m.runOff = n - 1 - m.runSel
+	}
+	if m.runSel < n-m.runOff-body {
+		m.runOff = n - body - m.runSel
+	}
 	if m.runOff < 0 {
 		m.runOff = 0
 	}
@@ -286,9 +365,28 @@ func (m Model) runPanel() []string {
 		if idx >= 0 && idx < end {
 			text = lines[idx]
 		}
-		rows = append(rows, runOutputLine(text, m.width))
+		rows = append(rows, m.runBodyLine(text, idx, idx < end))
 	}
 	return rows
+}
+
+// runBodyLine paints one output row. A row carrying a `path:line` the project
+// really has is underlined, because that is the row Enter opens; the cursor row
+// is reversed so the target of Enter is never a guess. Both styles are applied
+// to the stripped text: an escape sequence from the log would fight the
+// underline otherwise.
+func (m Model) runBodyLine(raw string, idx int, exists bool) string {
+	text := runOutputLine(raw, m.width)
+	if !exists {
+		return text
+	}
+	if idx == m.runSel && m.runSel >= 0 {
+		return cursorStyle.Render(padTo(text, m.width))
+	}
+	if _, _, ok := m.locationFromText(raw); ok {
+		return runLinkStyle.Render(text)
+	}
+	return text
 }
 
 func (m Model) runHeader() string {
@@ -317,6 +415,8 @@ func (m Model) runHeader() string {
 	}
 	return left + strings.Repeat(" ", gap) + hint
 }
+
+var runLinkStyle = lipgloss.NewStyle().Underline(true)
 
 // ansiEscape strips the colour sequences a command prints for a terminal; the
 // dock is a text panel, not an emulator, and an escape left in would paint the
