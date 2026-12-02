@@ -182,6 +182,31 @@ func (m *Model) handleRunUpdate(msg runUpdateMsg) tea.Cmd {
 	return nil
 }
 
+// rerunFailedTests narrows the last task's command to the tests that failed.
+// The refusal is the point: a command that is not a plain `go test`, or one
+// the human already filtered, is not silently rewritten into something else —
+// the dock says why instead.
+func (m *Model) rerunFailedTests() tea.Cmd {
+	if m.runSnap.Running {
+		m.msg = m.t("msg.run_busy")
+		return nil
+	}
+	failed := m.runSnap.Tests.FailedTests()
+	if len(failed) == 0 {
+		m.msg = m.t("msg.rerun_none")
+		return nil
+	}
+	cmd, ok := run.RerunFailed(m.runSnap.Task.Command, failed)
+	if !ok {
+		m.msg = m.t("msg.rerun_refused")
+		return nil
+	}
+	task := m.runSnap.Task
+	task.Name = task.Name + " (failed)"
+	task.Command = cmd
+	return m.startRun(task)
+}
+
 // stopRun kills the running task. The exit itself arrives as an update; this
 // only records the intent and tells the user what is happening.
 func (m *Model) stopRun() {
@@ -227,6 +252,8 @@ func (m *Model) handleRun(s string, _ tea.KeyPressMsg) tea.Cmd {
 		if m.runSess != nil {
 			return m.startRun(m.runSnap.Task)
 		}
+	case "run.rerun-failed":
+		return m.rerunFailedTests()
 	case "run.enter":
 		m.openRunLocation()
 	case "run.up":
@@ -408,6 +435,11 @@ func (m Model) runHeader() string {
 	if snap.Dropped > 0 {
 		left += " · +" + fmt.Sprint(snap.Dropped)
 	}
+	// The counts go before the hint: a test run is read for its score first and
+	// its raw lines second.
+	if t := snap.Tests; t.Total() > 0 {
+		left += " · " + m.runTestSummary(t)
+	}
 	hint := hintStyle.Render(" " + m.t("run.hint") + " ")
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(hint)
 	if gap < 0 {
@@ -417,6 +449,23 @@ func (m Model) runHeader() string {
 }
 
 var runLinkStyle = lipgloss.NewStyle().Underline(true)
+
+// runTestSummary is the header's answer for a test run: passed/failed counts
+// and, when the rerun is offerable, the chord that narrows the command.
+func (m Model) runTestSummary(t run.TestRun) string {
+	parts := []string{fmt.Sprintf(m.t("run.tests_ok"), t.Passed)}
+	if t.Failed > 0 {
+		parts = append(parts, fmt.Sprintf(m.t("run.tests_fail"), t.Failed))
+	}
+	if t.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf(m.t("run.tests_skip"), t.Skipped))
+	}
+	out := strings.Join(parts, " · ")
+	if _, ok := run.RerunFailed(m.runSnap.Task.Command, t.FailedTests()); ok {
+		out += " · " + m.t("run.rerun_hint")
+	}
+	return out
+}
 
 // ansiEscape strips the colour sequences a command prints for a terminal; the
 // dock is a text panel, not an emulator, and an escape left in would paint the

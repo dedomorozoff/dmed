@@ -499,6 +499,7 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "run.close", chords: []string{"q"}},
 		{act: "run.stop", chords: []string{"ctrl+c", "x"}},
 		{act: "run.repeat", chords: []string{"r"}},
+		{act: "run.rerun-failed", chords: []string{"f"}},
 		{act: "run.enter", chords: []string{"enter"}},
 		{act: "run.up", chords: []string{"up", "k"}},
 		{act: "run.down", chords: []string{"down", "j"}},

@@ -312,6 +312,13 @@ Problems panel: diagnostics of every open file plus the locations a failed task 
 Run a project task: the [run] entries, then what the project markers suggest
 .It Sy Ctrl+Alt+S
 Stop the running task and its children
+.Sy f
+in the run dock reruns only the tests that failed, when the task is a plain
+.Sy go test
+and no
+.Sy -run
+filter was written by hand; the test counts of the last run sit in the dock
+header.
 .It Sy Alt+E / Alt+Shift+E
 Next / previous diagnostic in the current file
 .It Sy Ctrl+P / F2 / double Shift

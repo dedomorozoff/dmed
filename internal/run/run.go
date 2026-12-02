@@ -52,6 +52,11 @@ type Snapshot struct {
 	Err     error
 	Took    time.Duration
 	Started time.Time
+	// Tests is what the output said about a test run (ParseTests), derived once
+	// when the task finishes: the dock header reports the counts, and the
+	// failed names are what a rerun can be narrowed to. Zero for a task that
+	// never printed a result line.
+	Tests TestRun
 }
 
 // Session is one running task. Start returns before the command finishes; the
@@ -71,6 +76,12 @@ type Session struct {
 	started time.Time
 	took    time.Duration
 	cmd     *exec.Cmd
+	// tests is the parsed test summary, computed once when the task finishes:
+	// the dock asks for a snapshot on every frame, and re-parsing the ring on
+	// each of them would be the slow way to answer a question whose answer
+	// cannot change after the exit.
+	tests  TestRun
+	parsed bool
 }
 
 // Start launches task in dir. The shell is the platform's (sh -c on Unix,
@@ -124,6 +135,10 @@ func (s *Session) Done() <-chan struct{} { return s.done }
 func (s *Session) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.running && !s.parsed {
+		s.tests = ParseTests(s.ring.snapshot())
+		s.parsed = true
+	}
 	return Snapshot{
 		Task:    s.task,
 		Lines:   s.ring.snapshot(),
@@ -134,6 +149,7 @@ func (s *Session) Snapshot() Snapshot {
 		Err:     s.err,
 		Took:    s.took,
 		Started: s.started,
+		Tests:   s.tests,
 	}
 }
 

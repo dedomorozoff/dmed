@@ -201,6 +201,13 @@ The code is split into focused internal packages:
   150 ms debounce and bumps `wsGen`, so a tick or a reply the query has moved
   past is dropped; and the request itself is bounded at 2 s, because a server
   still indexing is not an answer),
+  `run/tests.go` (the test half of a run: `ParseTests` reads `go test`'s
+  `--- PASS/FAIL/SKIP` lines — nested subtests included, each failure keeping
+  the first location printed under it — and `RerunFailed` narrows a plain
+  `go test` to `-run "^(…)$"`, refusing anything else and any command the human
+  already filtered; a run that printed no result line stays a plain log, so a
+  build's header never grows a test score. The parse runs once, in
+  `Session.Snapshot` after the exit, not on every frame),
   `problems.go` (the problems panel: one list over two sources — the LSP
   diagnostics the editor already pools per open tab, and the `path:line` rows of
   the **last failed task** (a stopped task is the human's decision, not a

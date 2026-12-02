@@ -1208,9 +1208,15 @@ loop — edit → run → read the failure → jump to the line.
 - [x] `[run]` config section (name = command, open-ended, no gate: these are
       the human's commands) with the detected tasks as fallback.
 - [x] Run dock: task picker (`Ctrl+Alt+B`), streamed output, exit code and
-      elapsed time, repeat/stop (`Ctrl+Alt+S`), palette entries.
+      elapsed time, repeat/stop (`Ctrl+Alt+S`), palette entries. A test run's
+      counts land in the header and `f` reruns only the failures.
 - [x] Clickable locations in the dock and in the terminal output; `Enter`/click
       opens the file at the line.
+- [x] Test output understood, not just streamed: `go test`'s result lines are
+      parsed once at the exit, the passed/failed/skipped counts sit in the dock
+      header, and `f` narrows a plain `go test` to the tests that failed
+      (refused, with a status line, for any other command or a hand-written
+      `-run`).
 - [x] Problems panel: LSP diagnostics of every open tab plus the locations of a
       failed task, sorted, filterable, `Enter` to jump; `Alt+E` stays the walk.
 - [x] Workspace symbols (`Ctrl+Alt+T`, `workspace/symbol`), with the server
