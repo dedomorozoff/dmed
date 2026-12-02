@@ -1213,9 +1213,9 @@ loop — edit → run → read the failure → jump to the line.
       opens the file at the line.
 - [x] Problems panel: LSP diagnostics of every open tab plus the locations of a
       failed task, sorted, filterable, `Enter` to jump; `Alt+E` stays the walk.
-- [ ] Workspace symbols (`Ctrl+Alt+T`, `workspace/symbol`), with the server
+- [x] Workspace symbols (`Ctrl+Alt+T`, `workspace/symbol`), with the server
       capability checked and slow replies stamped.
-- [ ] Docs: README and the man page for the shipped-but-undocumented LSP extras
+- [x] Docs: README and the man page for the shipped-but-undocumented LSP extras
       (hover, references, outline, diagnostic walk) and for Run.
 
 ## Tech debt left by the October audit

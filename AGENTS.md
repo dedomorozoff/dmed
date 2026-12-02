@@ -193,7 +193,15 @@ The code is split into focused internal packages:
   it wins. Closing is refused while the task runs: the dock is where the exit
   code is reported, and a hidden failure is worse than a panel that must be
   stopped first. `stopRunOnExit` is `shutdown`'s half, or the task outlives the
-  editor), `problems.go` (the problems panel: one list over two sources — the LSP
+  editor), `workspace_symbols.go` (the project-wide symbol picker behind
+  `Ctrl+Alt+T`: one prompt, every printable key is query text, arrows choose,
+  `Enter` jumps. Three rules keep it honest: the server's declared
+  `workspaceSymbolProvider` decides whether the panel opens at all (an empty
+  list would read as "this project has no symbols"); every keystroke re-arms a
+  150 ms debounce and bumps `wsGen`, so a tick or a reply the query has moved
+  past is dropped; and the request itself is bounded at 2 s, because a server
+  still indexing is not an answer),
+  `problems.go` (the problems panel: one list over two sources — the LSP
   diagnostics the editor already pools per open tab, and the `path:line` rows of
   the **last failed task** (a stopped task is the human's decision, not a
   failure; a successful run clears them because the list is derived from

@@ -290,6 +290,7 @@ const (
 	actRunOpen     keyAct = "run.open"
 	actRunStopTask keyAct = "run.stop-task"
 	actProblems    keyAct = "problems.show"
+	actWsSymbols   keyAct = "symbols.open"
 
 	// merge
 	actMergeBoth   keyAct = "merge.both"
@@ -425,6 +426,9 @@ var globalBindings = map[string]bindingDef{
 			m.openProblems()
 		}
 		return nil, true
+	}, 0},
+	"ctrl+alt+t": {actWsSymbols, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		return m.openWorkspaceSymbols(), true
 	}, 0},
 	"alt+t": {actViewTerminal, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.toggleTerminal(), true
@@ -1343,6 +1347,9 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	// The problems panel sits above the run dock: both are bottom docks, and
 	// the one opened deliberately takes the keyboard first.
+	if m.wsOpen {
+		return m.handleWorkspaceSymbols(s, msg), true
+	}
 	if m.problemsOpen {
 		return m.handleProblems(s, msg), true
 	}

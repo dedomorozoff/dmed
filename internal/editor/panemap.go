@@ -519,6 +519,19 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "problems.top", chords: []string{"home", "g"}},
 		{act: "problems.bottom", chords: []string{"end", "G"}},
 	},
+	// symbols: the picker has no single-letter commands at all — every
+	// printable key is query text.
+	"symbols": {
+		{act: "symbols.close", chords: []string{"esc", "ctrl+c"}, flags: protected},
+		{act: "symbols.enter", chords: []string{"enter"}},
+		{act: "symbols.up", chords: []string{"up"}},
+		{act: "symbols.down", chords: []string{"down"}},
+		{act: "symbols.page-up", chords: []string{"pgup"}},
+		{act: "symbols.page-down", chords: []string{"pgdown"}},
+		{act: "symbols.top", chords: []string{"home"}},
+		{act: "symbols.bottom", chords: []string{"end"}},
+		{act: "symbols.erase", chords: []string{"backspace"}},
+	},
 	// The filter field is its own pane, like the project-search prompt: while
 	// it owns the keyboard a letter is text, not the command it would name.
 	"problems-input": {

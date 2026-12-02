@@ -613,6 +613,17 @@ type Model struct {
 	problemsOff   int
 	problemsQ     []rune
 
+	// Workspace symbol picker (Ctrl+Alt+T): one prompt over the language
+	// server's project index. Replies carry a generation, so a slow server
+	// cannot repopulate a list the query has moved past.
+	wsOpen    bool
+	wsLoading bool
+	wsGen     int
+	wsQ       []rune
+	wsSyms    []lsp.WorkspaceSymbol
+	wsSel     int
+	wsOff     int
+
 	// DAP debug panel (Delve) — the backend is a DAP client or the DBGp
 	// Xdebug client, either of which serves the same panel interface.
 	dapClient             debugBackend
@@ -1569,6 +1580,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case runUpdateMsg:
 		return m, m.handleRunUpdate(msg)
+	case wsDebounceMsg:
+		return m, m.handleWsDebounce(msg)
+	case wsResultMsg:
+		return m, m.handleWorkspaceResult(msg)
 	case projSearchMsg:
 		m.handleProjSearchMessage(msg)
 		return m, waitForProjSearch(m.projSearchCh)

@@ -56,7 +56,7 @@ var helpSpecs = []helpSpec{
 	{acts: []keyAct{actViewWordWrap}, desc: "help.word_wrap"},
 	{acts: []keyAct{actViewSticky}, desc: "help.sticky"},
 	{acts: []keyAct{actRunOpen, actRunStopTask}, desc: "help.run"},
-	{acts: []keyAct{actProblems}, desc: "help.problems"},
+	{acts: []keyAct{actProblems, actWsSymbols}, desc: "help.diagnostics"},
 	{acts: []keyAct{actGitBlame}, desc: "help.blame"},
 	{acts: []keyAct{actViewGit}, desc: "help.git_panel"},
 	{acts: []keyAct{actDebugPanel}, desc: "help.debug"},

@@ -304,6 +304,14 @@ Hover: type and docs under the cursor (LSP)
 Find references (LSP)
 .It Sy Ctrl+Alt+O
 Document outline (LSP)
+.It Sy Ctrl+Alt+T
+Search a symbol by name across the project (LSP workspace symbols)
+.It Sy Ctrl+Alt+E
+Problems panel: diagnostics of every open file plus the locations a failed task printed
+.It Sy Ctrl+Alt+B
+Run a project task: the [run] entries, then what the project markers suggest
+.It Sy Ctrl+Alt+S
+Stop the running task and its children
 .It Sy Alt+E / Alt+Shift+E
 Next / previous diagnostic in the current file
 .It Sy Ctrl+P / F2 / double Shift
@@ -382,6 +390,20 @@ built-in prompt.
 Total size budget in bytes of file context gathered for an agent task
 (default: 262144).
 .El
+.Ss [run]
+Each key is a task name and each value the shell command it runs, in the
+project root, when picked from
+.Sy Ctrl+Alt+B
+or the palette's
+.Sy "Run: " Ns Ar name
+entry. The section is open-ended: any name is allowed, a name the editor also
+detected from the project markers (go test, npm test, make, pytest) replaces
+the detected command, and an empty value hides the name. The commands are the
+human's: they are not gated by
+.Sy [ai] allow_run
+and the model cannot start them.
+.Dl test = go test ./...
+.Dl dev = npm run dev
 .Ss [debug]
 .Bl -tag -width "adapter_mode"
 .It Sy mode Ns = Ns Ar type

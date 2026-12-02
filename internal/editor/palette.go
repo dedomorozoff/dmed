@@ -27,6 +27,7 @@ type commandItem struct {
 
 func (m *Model) getPaletteCommands() []commandItem {
 	cmds := []commandItem{
+		{id: "symbols", title: "cmd.symbols_t", desc: "cmd.symbols_d", action: func(m *Model) tea.Cmd { return m.openWorkspaceSymbols() }},
 		{id: "save", title: "cmd.save_t", desc: "cmd.save_d", action: func(m *Model) tea.Cmd { m.saveActive(); return nil }},
 		{id: "save_as", title: "cmd.save_as_t", desc: "cmd.save_as_d", action: func(m *Model) tea.Cmd { m.startSavePrompt(); return nil }},
 		{id: "close_tab", title: "cmd.close_tab_t", desc: "cmd.close_tab_d", action: func(m *Model) tea.Cmd { return m.closeTab() }},
