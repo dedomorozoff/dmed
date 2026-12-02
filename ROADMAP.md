@@ -1207,7 +1207,7 @@ loop — edit → run → read the failure → jump to the line.
       parser the dock and the terminal will share (wired by the items below).
 - [x] `[run]` config section (name = command, open-ended, no gate: these are
       the human's commands) with the detected tasks as fallback.
-- [ ] Run dock: task picker (`Ctrl+Alt+B`), streamed output, exit code and
+- [x] Run dock: task picker (`Ctrl+Alt+B`), streamed output, exit code and
       elapsed time, repeat/stop (`Ctrl+Alt+S`), palette entries.
 - [ ] Clickable locations in the dock and in the terminal output; `Enter`/click
       opens the file at the line.

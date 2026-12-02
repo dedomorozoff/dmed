@@ -27,6 +27,7 @@ import (
 	"dmed/internal/mcp"
 	"dmed/internal/plugin"
 	"dmed/internal/ptyterm"
+	"dmed/internal/run"
 	"dmed/internal/session"
 	"dmed/internal/sqlitedb"
 	"dmed/internal/syntax"
@@ -589,6 +590,16 @@ type Model struct {
 	termCh       chan terminalOutputMsg
 	termExitCh   chan terminalExitMsg
 	termGen      int
+
+	// Run dock (M15): the human's [run] task, its streamed output and the
+	// keys that drive it. The session outlives a closed panel; the panel is
+	// where its result is reported, so closing while running is refused.
+	runOpen  bool
+	runFocus bool
+	runSess  *run.Session
+	runSnap  run.Snapshot
+	runGen   int
+	runOff   int // lines scrolled back from the tail; 0 follows the output
 
 	// DAP debug panel (Delve) — the backend is a DAP client or the DBGp
 	// Xdebug client, either of which serves the same panel interface.
@@ -1543,6 +1554,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil && !strings.Contains(strings.ToLower(msg.err.Error()), "killed") {
 			m.msg = m.t("term.error", msg.err.Error())
 		}
+	case runUpdateMsg:
+		return m, m.handleRunUpdate(msg)
 	case projSearchMsg:
 		m.handleProjSearchMessage(msg)
 		return m, waitForProjSearch(m.projSearchCh)
@@ -2083,6 +2096,7 @@ func (m *Model) openPalette(all bool) {
 	m.agentFocus = false
 	m.gitFocus = false
 	m.treeFocus = false
+	m.runFocus = false
 }
 
 // setLang switches the interface language, rebuilding the translator and
@@ -2187,6 +2201,7 @@ func (m *Model) dragColumnTo(ln, rawCol int) {
 	m.gitDiffFocused = false
 	m.chatFocus = false
 	m.termFocus = false
+	m.runFocus = false
 	m.cur().buf.GrowColumnTo(ln, rawCol)
 }
 

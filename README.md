@@ -66,6 +66,7 @@ AI is part of the workflow, not the point of it: agents read, propose and run �
 ### Developer Tools
 
 - **Persistent built-in terminal** (`Alt+T`): ConPTY/PTY shell with ANSI colors, resize, paste, mouse forwarding and full-screen TUI support
+- **Run tasks** (`Ctrl+Alt+B`): a docked panel that runs a project task and streams its output — `[run]` entries from `.dmed.conf` first, then what the project markers suggest (`go test ./...`, `npm test`, `make`, `pytest`, …). Exit code and elapsed time in the header, output ring in the body (`j`/`k`/`PgUp`/`g`/`G` scroll), `r` repeats, `Ctrl+Alt+S` stops the whole process tree. The palette lists every task as `Run: <name>`; the docked shell keeps running while you edit.
 - **LSP**: diagnostics in the gutter, **hover** (`Ctrl+K`), **find references** (`Shift+F12`), **document outline** (`Ctrl+Alt+O`), completion, go-to-definition (`F12`/`Ctrl+Click`), **rename** (`Ctrl+Alt+R`), **code actions** (`Ctrl+Alt+Q`), **format document** (`Ctrl+Alt+F` — the language server lays out the file, `gofmt` via gopls, `prettier` via the TS server; the result lands in the buffer unsaved, `Ctrl+S` keeps it); `Alt+E`/`Alt+Shift+E` walk the diagnostics of the current file. Missing servers print their install hint.
 - **Autocompletion** (`Ctrl+Space`, auto-trigger): buffer words + LSP for Go, Python, TS/JS, Rust, C/C++, Lua, Ruby, PHP, Zig, JSON, YAML, CSS, HTML
 - **Debugger** (`Ctrl+Alt+D`): DAP-based — gutter breakpoints (`F4` or left-click, bookmarks on middle-click), run/continue (`F5`), steps (`F6`/`F7`/`Shift+F7`), stop (`Shift+F5`); a threads/stack/variables/console panel that is fully mouse-driven with expression eval. Go/Delve and PHP/Xdebug (own DBGp client) out of the box; any other adapter (debugpy, lldb-dap, node/js-debug) via `[debug]` config.
@@ -192,6 +193,8 @@ because they explain behaviour, not just keys.
 | `Ctrl+B` / `F9` | Toggle project tree |
 | `Ctrl+G` | Git panel |
 | `Alt+T` | Terminal |
+| `Ctrl+Alt+B` | Run a task (picker: `[run]` tasks and detected ones) |
+| `Ctrl+Alt+S` | Stop the running task |
 | `Alt+A` / `Alt+L` | AI chat / Agent panel |
 
 The status bar icons (`▤` tree, `⎇` git, `✦` AI, `◉` debug, `❯` terminal) are clickable and show their shortcut on hover.

@@ -65,6 +65,7 @@ func (m *Model) toggleTree() {
 	}
 	m.gitFocus = false
 	m.chatFocus = false
+	m.runFocus = false
 	if m.treeVisible {
 		m.treeVisible = false
 		m.treeFocus = false

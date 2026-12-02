@@ -183,7 +183,17 @@ The code is split into focused internal packages:
   the untitled buffer has no path to resolve. `setActiveTab` is the one focus
   choke point that records it and `fixPaneTabsAfterClose` the one place that
   renumbers both), `tree.go`, `mouse.go`,
-  `completion.go`, `palette.go`, `terminal.go` (the persistent shell; the reader
+  `completion.go`, `palette.go`, `run_panel.go` (the run dock: the `[run]`
+  task — config entries first, then `run.Detect` — streamed into a 12-row panel
+  below the terminal and above the status bar, so the terminal's hit-testing
+  keeps its rows. The task list *is* the palette (`openRunPalette` seeds it with
+  the query; every task is a `Run: <name>` item) — a second picker would be a
+  second list to learn. `runFocus` owns the keyboard only while the dock is
+  focused, and the claim sits **last** in `dispatchPanes`, so every modal above
+  it wins. Closing is refused while the task runs: the dock is where the exit
+  code is reported, and a hidden failure is worse than a panel that must be
+  stopped first. `stopRunOnExit` is `shutdown`'s half, or the task outlives the
+  editor), `terminal.go` (the persistent shell; the reader
   feeds child output through `termquery.go`, whose `termResponder` answers the
   capability queries a program blocks on before it paints — fish waits ten
   seconds on its primary device attribute query without a reply), `chat.go`
@@ -281,6 +291,17 @@ The code is split into focused internal packages:
   `dap.go` (DAP session lifecycle: async adapter start, launch/attach,
   breakpoints, continue/step, panel state), `dap_panel.go`
   (threads/stack/variables/console panel rendering).
+- `internal/run/` — TUI-free project tasks: `Detect` reads the markers
+  (`go.mod`, `Cargo.toml`, `package.json`, `Makefile`, `pyproject.toml`) into a
+  name → command list for the picker; `Start` runs a command through the shell
+  with stdout and stderr on one pipe; `Snapshot` is the state a panel needs
+  (lines, dropped-line count, running/stopped, exit code, elapsed);
+  `ParseLocations` pulls `path:line[:col]` out of compiler output. The output
+  ring is bounded (2000 lines / 1 MiB) and reports how many lines it dropped;
+  `Updates` is a one-slot wake, so a burst of lines collapses into one repaint.
+  Stopping kills the process *tree* (`Setpgid` + negative-pid kill on Unix,
+  `taskkill /T /F` on Windows) — otherwise a stopped `go test` leaves its
+  compiled children behind.
 - `internal/agent/` — background AI agents (the project-rule core).
   `queue.go` — thread-safe task queue with progress/cancel; each worker
   registers its own `Wake()` channel (one Enqueue signals all of them, so a
@@ -510,6 +531,11 @@ Conventions:
   skip list. `globMayContain` prunes conservatively — a wrong prune hides a
   file from the model, so it only returns false when the pattern provably
   cannot match under that directory.
+- The palette ranks a *title* hit above a description hit, whatever the fuzzy
+  scores say. A tooltip is long and matches almost any subsequence: without this
+  rule typing a command's own name loses to a line of prose that happens to hold
+  the letters (the run dock's "Hide the run output …" outranked "View: Toggle
+  Terminal" for `term`). `TestPaletteRanksTitleMatchesAboveDescriptions` pins it.
 - Plan mode is enforced by *absence of tools*, not by a runtime check:
   `readOnlyToolDefs` removes RUN/EDIT/REPLACE/SWITCH_MODE from the request, so
   there is nothing to call. Leaving plan mode needs the human (`SWITCH_MODE`

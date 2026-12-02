@@ -286,6 +286,10 @@ const (
 	actLspReferences keyAct = "lsp.references"
 	actLspRename     keyAct = "lsp.rename"
 
+	// run dock
+	actRunOpen     keyAct = "run.open"
+	actRunStopTask keyAct = "run.stop-task"
+
 	// merge
 	actMergeBoth   keyAct = "merge.both"
 	actMergeOurs   keyAct = "merge.ours"
@@ -403,6 +407,14 @@ var globalBindings = map[string]bindingDef{
 	}, 0},
 	"ctrl+t": {actFileOpenPrompt, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.startPrompt()
+		return nil, true
+	}, 0},
+	"ctrl+alt+b": {actRunOpen, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.runChord()
+		return nil, true
+	}, 0},
+	"ctrl+alt+s": {actRunStopTask, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.stopRun()
 		return nil, true
 	}, 0},
 	"alt+t": {actViewTerminal, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -1319,6 +1331,11 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			m.cancelFixRequest()
 		}
 		return nil, true
+	}
+	// The run dock is the last pane claim: every modal above wins, and an
+	// unfocused dock leaves the key to the editor.
+	if m.runOpen && m.runFocus {
+		return m.handleRun(s, msg), true
 	}
 	return nil, false
 }

@@ -55,6 +55,7 @@ var helpSpecs = []helpSpec{
 	{acts: []keyAct{actLspFormat}, desc: "help.format"},
 	{acts: []keyAct{actViewWordWrap}, desc: "help.word_wrap"},
 	{acts: []keyAct{actViewSticky}, desc: "help.sticky"},
+	{acts: []keyAct{actRunOpen, actRunStopTask}, desc: "help.run"},
 	{acts: []keyAct{actGitBlame}, desc: "help.blame"},
 	{acts: []keyAct{actViewGit}, desc: "help.git_panel"},
 	{acts: []keyAct{actDebugPanel}, desc: "help.debug"},

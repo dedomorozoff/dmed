@@ -229,7 +229,7 @@ func (m Model) gitInputMode() bool {
 }
 
 func (m Model) viewHeight() int {
-	h := m.height - 2 - m.contextBottomExtraRows() - m.finderExtraRows() - m.folderExtraRows() - m.paletteExtraRows() - m.langChooserExtraRows() - m.termExtraRows() - m.debugExtraRows() - m.pluginStoreExtraRows() - m.gitCommitExtraRows() - m.aiInlineExtraRows() - m.aiFixExtraRows() - m.agentPromptExtraRows() - m.askExtraRows() - m.projSearchExtraRows() - m.lspActionsExtraRows() - m.lspInstallPickExtraRows() - m.m10PanelExtraRows()
+	h := m.height - 2 - m.contextBottomExtraRows() - m.finderExtraRows() - m.folderExtraRows() - m.paletteExtraRows() - m.langChooserExtraRows() - m.termExtraRows() - m.debugExtraRows() - m.pluginStoreExtraRows() - m.gitCommitExtraRows() - m.aiInlineExtraRows() - m.aiFixExtraRows() - m.agentPromptExtraRows() - m.askExtraRows() - m.projSearchExtraRows() - m.lspActionsExtraRows() - m.lspInstallPickExtraRows() - m.m10PanelExtraRows() - m.runExtraRows()
 	if h < 1 {
 		h = 1
 	}
@@ -430,6 +430,9 @@ func (m Model) View() tea.View {
 	}
 	if m.termOpen {
 		rows = append(rows, m.withDivider(m.terminalPanel())...)
+	}
+	if m.runOpen {
+		rows = append(rows, m.withDivider(m.runPanel())...)
 	}
 	rows = append(rows, m.statusBar())
 	// The completion popup floats under the edit line instead of being pinned

@@ -272,6 +272,7 @@ func (m *Model) requestQuit() tea.Cmd {
 func (m *Model) shutdown() {
 	m.cancelChat()
 	m.killTerminal()
+	m.stopRunOnExit()
 	if m.agentCancel != nil {
 		m.agentCancel()
 		m.agentCancel = nil

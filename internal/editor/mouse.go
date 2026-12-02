@@ -64,6 +64,12 @@ func (m Model) complStartRow() int {
 	_, sy := m.cursorScreenPos()
 	return sy + 1
 }
+
+// runStartRow is the divider row above the run dock. The dock sits below the
+// terminal panel, so the terminal's hit tests keep their rows when both are
+// open.
+func (m Model) runStartRow() int { return m.termStartRow() + m.termExtraRows() }
+
 func (m Model) termStartRow() int { return m.storeStartRow() + m.pluginStoreExtraRows() } // leading divider
 
 // doubleClickInterval is the window within which two clicks on the same spot
@@ -148,6 +154,15 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		}
 		return nil
 	}
+	// The run dock, right above the status bar. A click focuses it so the
+	// keys reach the panel; the task itself keeps running either way.
+	if m.runOpen && y >= m.runStartRow()+1 && y < m.runStartRow()+1+m.runPanelHeight() && !chatArea {
+		m.runFocus = true
+		m.termFocus = false
+		m.chatFocus = false
+		m.msg = ""
+		return nil
+	}
 	if handled, cmd := m.clickDebugPanel(x, y, dbl); handled {
 		return cmd
 	}
@@ -174,6 +189,7 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		}
 		m.chatFocus = true
 		m.termFocus = false
+		m.runFocus = false
 		m.gitFocus = false
 		if m.termOpen {
 			m.msg = m.t("term.unfocused")
@@ -547,6 +563,7 @@ func (m *Model) clickBuffer(x, y int, btn tea.MouseButton, mod tea.KeyMod) tea.C
 	m.gitDiffFocused = false
 	m.chatFocus = false
 	m.termFocus = false
+	m.runFocus = false
 	if m.termOpen {
 		m.msg = m.t("term.unfocused")
 	}
@@ -675,6 +692,10 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 		}
 		m.chatScroll -= dir * step
 		m.clampChatScroll()
+		return nil
+	}
+	if m.runOpen && y >= m.runStartRow()+1 && y < m.runStartRow()+1+m.runPanelHeight() {
+		m.runScroll(-dir * 3)
 		return nil
 	}
 	if m.termOpen && y >= m.termStartRow()+1 && y < m.termStartRow()+m.termExtraRows() {

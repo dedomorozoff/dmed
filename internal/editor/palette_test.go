@@ -382,3 +382,26 @@ func TestPaletteSwitchLanguage(t *testing.T) {
 		t.Fatalf("lang not persisted:\n%s", data)
 	}
 }
+
+// TestPaletteRanksTitleMatchesAboveDescriptions pins the ranking rule the run
+// dock's commands exposed: "term" matched "Run: Close Panel" through its
+// tooltip ("...a running task must be stopped first") and outranked
+// "View: Toggle Terminal", whose title actually contains the word.
+func TestPaletteRanksTitleMatchesAboveDescriptions(t *testing.T) {
+	m := New()
+	m.width, m.height = 80, 24
+	m.openPalette(false)
+	m.paletteQ = []rune("term")
+
+	hits := m.filterPalette()
+	if len(hits) < 2 {
+		t.Fatalf("expected several hits for \"term\", got %d", len(hits))
+	}
+	if hits[0].id != "terminal" {
+		ids := make([]string, 0, len(hits))
+		for _, h := range hits {
+			ids = append(ids, h.id)
+		}
+		t.Fatalf("title hit not first: %v", ids)
+	}
+}

@@ -154,6 +154,7 @@ func (m *Model) toggleChat() tea.Cmd {
 	m.chatOpen = !m.chatOpen
 	m.chatFocus = m.chatOpen
 	m.gitFocus = false
+	m.runFocus = false
 	m.msg = ""
 	if m.chatOpen && !m.chatHistLoaded {
 		m.loadChatPanelHistory()

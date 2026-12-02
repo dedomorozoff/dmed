@@ -50,6 +50,9 @@ func (m *Model) getPaletteCommands() []commandItem {
 		{id: "goto_line", title: "cmd.goto_line_t", desc: "cmd.goto_line_d", action: func(m *Model) tea.Cmd { m.startGotoPrompt(); return nil }},
 		{id: "word_wrap", title: "cmd.word_wrap_t", desc: "cmd.word_wrap_d", action: func(m *Model) tea.Cmd { m.toggleWordWrap(); return nil }},
 		{id: "sticky", title: "cmd.sticky_t", desc: "cmd.sticky_d", action: func(m *Model) tea.Cmd { m.toggleSticky(); return nil }},
+		{id: "run_task", title: "cmd.run_t", desc: "cmd.run_d", action: func(m *Model) tea.Cmd { m.openRunPalette(); return nil }},
+		{id: "run_stop", title: "cmd.run_stop_t", desc: "cmd.run_stop_d", action: func(m *Model) tea.Cmd { m.stopRun(); return nil }},
+		{id: "run_close", title: "cmd.run_close_t", desc: "cmd.run_close_d", action: func(m *Model) tea.Cmd { m.closeRun(); return nil }},
 		{id: "undo", title: "cmd.undo_t", desc: "cmd.undo_d", action: func(m *Model) tea.Cmd { m.cur().buf.Undo(); return nil }},
 		{id: "redo", title: "cmd.redo_t", desc: "cmd.redo_d", action: func(m *Model) tea.Cmd { m.cur().buf.Redo(); return nil }},
 		{id: "uppercase", title: "cmd.uppercase_t", desc: "cmd.uppercase_d", action: func(m *Model) tea.Cmd { m.uppercaseActive(); return nil }},
@@ -171,6 +174,9 @@ func (m Model) cmdDesc(c commandItem) string {
 // the "search everywhere" mode the project files and the settings too.
 func (m *Model) paletteItems() []commandItem {
 	items := m.getPaletteCommands()
+	// The run tasks are offered in both modes: they are commands the user
+	// writes in a config file, not project files to open.
+	items = append(items, m.paletteRunItems()...)
 	if !m.paletteAll {
 		return items
 	}
@@ -231,24 +237,33 @@ func (m *Model) filterPalette() []commandItem {
 	}
 	q := string(m.paletteQ)
 	type hit struct {
-		item  commandItem
-		score int
+		item    commandItem
+		score   int
+		inTitle bool
 	}
 	hits := make([]hit, 0, len(all))
 	for _, c := range all {
 		best := -1
+		inTitle := false
 		// The title matters most: users name the command, not its tooltip.
 		if sc := fuzzyScore(q, m.cmdTitle(c)); sc >= 0 {
 			best = sc
+			inTitle = true
 		}
 		if sc := fuzzyScore(q, m.cmdDesc(c)); sc > best {
 			best = sc
 		}
 		if best >= 0 {
-			hits = append(hits, hit{c, best})
+			hits = append(hits, hit{c, best, inTitle})
 		}
 	}
+	// A title hit always outranks a description hit: a long tooltip is easy
+	// to match as a subsequence, and without this rule typing a command's
+	// name loses to a line of prose that happens to contain the letters.
 	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].inTitle != hits[j].inTitle {
+			return hits[i].inTitle
+		}
 		if hits[i].score != hits[j].score {
 			return hits[i].score > hits[j].score
 		}

@@ -493,6 +493,19 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "fix-review.scroll-left", chords: []string{"left", "h"}},
 		{act: "fix-review.scroll-right", chords: []string{"right", "l"}},
 	},
+	// run
+	"run": {
+		{act: "run.blur", chords: []string{"esc"}, flags: protected},
+		{act: "run.close", chords: []string{"q"}},
+		{act: "run.stop", chords: []string{"ctrl+c", "x"}},
+		{act: "run.repeat", chords: []string{"r"}},
+		{act: "run.up", chords: []string{"up", "k"}},
+		{act: "run.down", chords: []string{"down", "j"}},
+		{act: "run.page-up", chords: []string{"pgup"}},
+		{act: "run.page-down", chords: []string{"pgdown"}},
+		{act: "run.top", chords: []string{"home", "g"}},
+		{act: "run.bottom", chords: []string{"end", "G"}},
+	},
 	// dap
 	"dap": {
 		{act: "dap.close", chords: []string{"esc"}, flags: protected},
