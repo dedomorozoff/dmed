@@ -4,7 +4,27 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// ModulePath reads the module line of dir/go.mod ("" when there is none).
+// It is what turns a `go test` import path back into a directory: the location
+// a failing test prints is relative to its package, not to the project root.
+func ModulePath(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "module"); ok {
+			rest = strings.TrimSpace(rest)
+			rest = strings.Trim(rest, "\"")
+			return rest
+		}
+	}
+	return ""
+}
 
 // Detect proposes the tasks a project obviously has: the marker file is the
 // evidence, the command is the convention. It reads the project root only,

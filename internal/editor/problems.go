@@ -2,6 +2,8 @@ package editor
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -88,6 +90,17 @@ func (m *Model) problemList() []problem {
 				out = append(out, p)
 			}
 		}
+		// A failing test knows the line it failed on even when the log says it
+		// in a shape the location parser does not read (the location block of a
+		// `go test` failure is package-relative; the parser attributes it).
+		for _, p := range m.testProblems() {
+			key := problemKey(p)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, p)
+		}
 	}
 
 	sort.SliceStable(out, func(i, j int) bool {
@@ -99,6 +112,68 @@ func (m *Model) problemList() []problem {
 		}
 		return out[i].col < out[j].col
 	})
+	return out
+}
+
+// resolveTestPath turns a package-relative location a `go test` failure printed
+// into an absolute path under the project. The package's import path is the
+// only thing that says which directory `math_test.go` was in — `go test ./...`
+// prints bare file names, one block per package — so a result that came with no
+// package (a stopped run, a cut-off block) is refused rather than guessed at.
+func (m *Model) resolveTestPath(pkg, file string) (string, bool) {
+	file = strings.TrimSpace(file)
+	if file == "" || pkg == "" {
+		return "", false
+	}
+	dir := ""
+	if mod := run.ModulePath(m.baseDir()); mod != "" {
+		switch {
+		case pkg == mod:
+			dir = m.baseDir()
+		case strings.HasPrefix(pkg, mod+"/"):
+			dir = filepath.Join(m.baseDir(), filepath.FromSlash(strings.TrimPrefix(pkg, mod+"/")))
+		}
+	}
+	if dir == "" {
+		return "", false
+	}
+	cand := filepath.Join(dir, filepath.FromSlash(file))
+	if st, err := os.Stat(cand); err == nil && st.Mode().IsRegular() {
+		return normalizePath(m.baseDir(), cand), true
+	}
+	return "", false
+}
+
+// testProblems is the failed tests of the last run as problem rows. It is
+// computed once when the task finishes, not per frame: the panel re-reads the
+// list on every keystroke.
+func (m *Model) testProblems() []problem {
+	snap := m.runSnap
+	if snap.Running || snap.Stopped || snap.Exit == 0 || snap.Task.Name == "" {
+		return nil
+	}
+	var out []problem
+	for _, r := range snap.Tests.Results {
+		if r.Status != run.TestFailed || r.File == "" {
+			continue
+		}
+		path, ok := m.resolveTestPath(r.Pkg, r.File)
+		if !ok {
+			continue
+		}
+		msg := r.Name + ": " + r.Message
+		if r.Message == "" {
+			msg = r.Name + " failed"
+		}
+		out = append(out, problem{
+			path:     path,
+			line:     r.Line - 1,
+			col:      0,
+			severity: 1,
+			message:  msg,
+			source:   snap.Task.Name,
+		})
+	}
 	return out
 }
 

@@ -23,7 +23,8 @@ const (
 type TestResult struct {
 	Name    string
 	Status  TestStatus
-	File    string // the first location printed under a failure
+	Pkg     string // the import path of the package the block belonged to
+	File    string // the first location printed under a failure, package-relative
 	Line    int    // 1-based, as the compiler prints it
 	Message string
 }
@@ -60,17 +61,41 @@ var (
 	testLocRE = regexp.MustCompile(`^\s+(\S+):(\d+)(?::\d+)?: ?(.*)$`)
 	panicRE   = regexp.MustCompile(`^(panic|fatal error): (.*)$`)
 	// The package summary line: "FAIL\texample.com/x\t0.123s" or "ok  \t...".
-	pkgSummaryRE = regexp.MustCompile(`^(FAIL|ok)\s+\S`)
+	pkgSummaryRE = regexp.MustCompile(`^(FAIL|ok)\s+(\S+)`)
+	// A package with nothing to run: "?   \texample.com/x\t[no test files]".
+	pkgEmptyRE = regexp.MustCompile(`^\?\s+(\S+)`)
 )
 
 // ParseTests reads the output of a test run. It returns an empty TestRun when
 // the output never mentions a test result, which is what tells the dock to keep
 // its plain "exit N" header.
+//
+// A result line carries no package and a location line is relative to the
+// package it was printed in, so results are held back until the package's
+// summary line (`FAIL\t<import>\t…`) names it; without that line the location
+// could only be guessed at, and a wrong guess opens the wrong file.
 func ParseTests(lines []string) TestRun {
 	var out TestRun
+	var pending []TestResult
 	// The location block belongs to the most recent failure; deeper nested
 	// failures appear before their own locations, so "last" is right.
 	lastFailed := -1
+	flush := func(pkg string) {
+		for _, r := range pending {
+			r.Pkg = pkg
+			switch r.Status {
+			case TestPassed:
+				out.Passed++
+			case TestSkipped:
+				out.Skipped++
+			default:
+				out.Failed++
+			}
+			out.Results = append(out.Results, r)
+		}
+		pending = nil
+		lastFailed = -1
+	}
 	for _, raw := range lines {
 		line := strings.TrimRight(raw, "\r")
 		if m := testResultRE.FindStringSubmatch(line); m != nil {
@@ -78,42 +103,51 @@ func ParseTests(lines []string) TestRun {
 			switch m[1] {
 			case "PASS":
 				res.Status = TestPassed
-				out.Passed++
 			case "SKIP":
 				res.Status = TestSkipped
-				out.Skipped++
 			default:
 				res.Status = TestFailed
-				out.Failed++
-				lastFailed = len(out.Results)
+				lastFailed = len(pending)
 			}
-			out.Results = append(out.Results, res)
+			pending = append(pending, res)
+			continue
+		}
+		if m := pkgSummaryRE.FindStringSubmatch(line); m != nil {
+			flush(m[2])
+			continue
+		}
+		// A package that prints a summary with no results at all (`ok` on a
+		// cached package, `?` on one without tests) still closes a block.
+		if m := pkgEmptyRE.FindStringSubmatch(line); m != nil {
+			flush(m[1])
 			continue
 		}
 		if m := panicRE.FindStringSubmatch(line); m != nil {
-			out.Failed++
-			out.Results = append(out.Results, TestResult{
+			pending = append(pending, TestResult{
 				Name:    m[1],
 				Status:  TestFailed,
 				Message: m[2],
 			})
-			lastFailed = len(out.Results) - 1
+			lastFailed = len(pending) - 1
 			continue
 		}
-		if lastFailed < 0 || pkgSummaryRE.MatchString(line) {
+		if lastFailed < 0 {
 			continue
 		}
 		// Only a failed result takes locations, and only the first one: the
 		// rest of the block is the failure's own narrative.
-		if out.Results[lastFailed].File != "" {
+		if pending[lastFailed].File != "" {
 			continue
 		}
 		if m := testLocRE.FindStringSubmatch(line); m != nil {
-			out.Results[lastFailed].File = m[1]
-			out.Results[lastFailed].Line = atoiOrZero(m[2])
-			out.Results[lastFailed].Message = strings.TrimSpace(m[3])
+			pending[lastFailed].File = m[1]
+			pending[lastFailed].Line = atoiOrZero(m[2])
+			pending[lastFailed].Message = strings.TrimSpace(m[3])
 		}
 	}
+	// The last block may end without a summary line (the task was stopped, or
+	// the shell cut the output): keep what was read, with no package.
+	flush("")
 	return out
 }
 

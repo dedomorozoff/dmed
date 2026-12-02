@@ -212,7 +212,10 @@ The code is split into focused internal packages:
   diagnostics the editor already pools per open tab, and the `path:line` rows of
   the **last failed task** (a stopped task is the human's decision, not a
   failure; a successful run clears them because the list is derived from
-  `runSnap`, not stored). Sorted by file then position, deduped by
+  `runSnap`, not stored). A failing test is the third source and the reason
+  `TestResult` carries `Pkg`: `go test ./...` prints `x_test.go:12` with no
+  directory, so the package summary line is what `resolveTestPath` turns back
+  into a path, and an unattributable result is dropped rather than guessed at. Sorted by file then position, deduped by
   `(path, line, message)` with the diagnostic winning the collision — it is the
   row that carries a severity. The filter field is its own pane id
   (`problems-input`), or `q` would close the panel instead of typing a letter;

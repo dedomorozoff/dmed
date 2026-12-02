@@ -1,6 +1,8 @@
 package run
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,6 +32,9 @@ FAIL	example.com/x	0.05s`, "\n")
 	div := got.Results[1]
 	if div.Name != "TestDiv" || div.Status != TestFailed {
 		t.Fatalf("second = %+v", div)
+	}
+	if div.Pkg != "example.com/x" {
+		t.Fatalf("package = %q, want the summary line's import path", div.Pkg)
 	}
 	if div.File != "math_test.go" || div.Line != 15 || div.Message != "got 0, want 2" {
 		t.Fatalf("failure location = %+v", div)
@@ -66,6 +71,49 @@ func TestParseTestsPanicAndPackageLine(t *testing.T) {
 	// The package summary is not a test and must not be counted.
 	if strings.Contains(p.Message, "example.com") {
 		t.Fatalf("the package line leaked into the result: %+v", p)
+	}
+}
+
+func TestParseTestsSeparatesPackages(t *testing.T) {
+	got := ParseTests([]string{
+		"--- FAIL: TestA (0.00s)",
+		"    a_test.go:4: bad",
+		"FAIL",
+		"FAIL\texample.com/x/one\t0.10s",
+		"--- FAIL: TestA (0.00s)",
+		"    a_test.go:9: worse",
+		"FAIL",
+		"FAIL\texample.com/x/two\t0.20s",
+		"?   \texample.com/x/empty\t[no test files]",
+	})
+	if len(got.Results) != 2 {
+		t.Fatalf("results = %+v", got.Results)
+	}
+	if got.Results[0].Pkg != "example.com/x/one" || got.Results[0].Line != 4 {
+		t.Fatalf("first = %+v", got.Results[0])
+	}
+	if got.Results[1].Pkg != "example.com/x/two" || got.Results[1].Line != 9 {
+		t.Fatalf("second = %+v", got.Results[1])
+	}
+}
+
+func TestParseTestsWithoutASummaryKeepsTheNamesButNoPackage(t *testing.T) {
+	got := ParseTests([]string{"--- FAIL: TestA (0.00s)", "    a_test.go:4: bad"})
+	if got.Failed != 1 || got.Results[0].Pkg != "" {
+		t.Fatalf("results = %+v", got)
+	}
+}
+
+func TestModulePath(t *testing.T) {
+	dir := t.TempDir()
+	if got := ModulePath(dir); got != "" {
+		t.Fatalf("no go.mod → %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("// header\nmodule example.com/x\n\ngo 1.26\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ModulePath(dir); got != "example.com/x" {
+		t.Fatalf("module = %q", got)
 	}
 }
 
