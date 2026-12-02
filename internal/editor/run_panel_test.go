@@ -197,6 +197,65 @@ func TestRunExtraRowsOnlyWhenOpen(t *testing.T) {
 	}
 }
 
+func TestPaletteOffersRerunFailedOnlyWhenThereAreFailures(t *testing.T) {
+	m := New()
+	m.root = t.TempDir()
+	m.cfg.Run.Tasks = map[string]string{"test": "go test ./..."}
+
+	for _, it := range m.paletteRunItems() {
+		if it.id == "run:rerun-failed" {
+			t.Fatal("a green run must not offer a rerun of its failures")
+		}
+	}
+
+	m.runSnap = run.Snapshot{
+		Task:  run.Task{Name: "test", Command: "go test ./..."},
+		Exit:  1,
+		Tests: run.TestRun{Failed: 1, Results: []run.TestResult{{Name: "TestA", Status: run.TestFailed}}},
+	}
+	var found *commandItem
+	items := m.paletteRunItems()
+	for i := range items {
+		if items[i].id == "run:rerun-failed" {
+			found = &items[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("no rerun entry: %+v", items)
+	}
+	if !strings.HasPrefix(found.title, m.t("run.palette_prefix")) {
+		t.Fatalf("title = %q", found.title)
+	}
+	if !strings.Contains(found.desc, "-run") || !strings.Contains(found.desc, "TestA") {
+		t.Fatalf("desc must show the narrowed command: %q", found.desc)
+	}
+	// The entry is a palette command like any other: it must be reachable by
+	// the title's words, not only by its id.
+	var listed bool
+	for _, it := range m.paletteItems() {
+		if it.id == "run:rerun-failed" {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatal("rerun entry missing from the full palette")
+	}
+}
+
+func TestPaletteRerunRefusedForACommandItCannotNarrow(t *testing.T) {
+	m := New()
+	m.root = t.TempDir()
+	m.runSnap = run.Snapshot{
+		Task:  run.Task{Name: "test", Command: "make test"},
+		Tests: run.TestRun{Failed: 1, Results: []run.TestResult{{Name: "TestA", Status: run.TestFailed}}},
+	}
+	for _, it := range m.paletteRunItems() {
+		if it.id == "run:rerun-failed" {
+			t.Fatal("an entry that could only refuse must not be offered")
+		}
+	}
+}
+
 func TestPaletteOffersRunTasks(t *testing.T) {
 	m := New()
 	m.root = t.TempDir()

@@ -81,7 +81,22 @@ func (m *Model) runTaskList() []run.Task {
 // learn.
 func (m *Model) paletteRunItems() []commandItem {
 	tasks := m.runTaskList()
-	out := make([]commandItem, 0, len(tasks))
+	out := make([]commandItem, 0, len(tasks)+1)
+	// The failed-test rerun is a palette entry of its own because the dock's `f`
+	// is a chord a terminal may not carry — and because the reader who comes
+	// back to a red run reaches for the same list they started it from.
+	if failed := m.runSnap.Tests.FailedTests(); len(failed) > 0 && !m.runSnap.Running {
+		if cmd, ok := run.RerunFailed(m.runSnap.Task.Command, failed); ok {
+			out = append(out, commandItem{
+				id:    "run:rerun-failed",
+				title: m.t("run.palette_failed"),
+				desc:  cmd,
+				action: func(m *Model) tea.Cmd {
+					return m.rerunFailedTests()
+				},
+			})
+		}
+	}
 	for _, task := range tasks {
 		task := task
 		desc := task.Command
