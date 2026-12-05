@@ -141,6 +141,23 @@ const (
 // leaves it unset.
 const DefaultResponseTimeout = responseHdrTimout
 
+// freeTierHeaderTimeout is the first-token budget of a keyless public tier.
+// Those endpoints serve one request at a time per IP, so a silent wait there is
+// a queue rather than a dead socket: the generic 30s cut a slow tool round into
+// a retry the server then answered with 429 ("your previous request is still
+// running").
+const freeTierHeaderTimeout = 120 * time.Second
+
+// defaultHeaderTimeout picks the header wait for a host that has no configured
+// one. Only the keyless tiers get the long budget; a paid endpoint that has not
+// answered in 30s is worth reporting.
+func defaultHeaderTimeout(host string) time.Duration {
+	if strings.HasSuffix(host, "pollinations.ai") {
+		return freeTierHeaderTimeout
+	}
+	return responseHdrTimout
+}
+
 // newHTTPClient builds the shared client. No http.Client.Timeout is set,
 // because it would also abort an in-flight stream. headerTimeout bounds the
 // wait for response headers; <= 0 means the default.
@@ -212,8 +229,12 @@ func NewProvider(cfg Config) Provider {
 		cfg.URL = normalizeProviderURL(cfg.URL)
 	}
 
-	httpClient := newHTTPClient(cfg.ResponseTimeout)
-
+	host := hostOf(cfg.URL)
+	headerTimeout := cfg.ResponseTimeout
+	if headerTimeout <= 0 {
+		headerTimeout = defaultHeaderTimeout(host)
+	}
+	httpClient := newHTTPClient(headerTimeout)
 	switch cfg.Type {
 	case OpenAIProvider:
 		apiPath := "/" + strings.Trim(cfg.APIPath, "/")
@@ -226,7 +247,7 @@ func NewProvider(cfg Config) Provider {
 		}
 		return &openAIProvider{
 			url:        cfg.URL,
-			host:       hostOf(cfg.URL),
+			host:       host,
 			apiPath:    apiPath,
 			modelsPath: modelsPath,
 			model:      cfg.Model,

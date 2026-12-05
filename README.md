@@ -78,7 +78,7 @@ AI is part of the workflow, not the point of it: agents read, propose and run �
 ### AI (second to the editor, wired to the same review gate)
 
 - **Chat** (`Alt+A`): streaming conversation with project context; **inline rewrite** (`Alt+I`) rolls a selected region through a model, **ghost suggestions** (`Alt+G`) autocomplete inside the editor. Keep typing while the answer streams — Enter queues the message (up to 8), the next turn starts by itself when this one ends, and the header shows how many are waiting; `Esc` stops the turn and drops the queue
-- **Works with zero setup**: no provider, no key, no account — a session falls back to a keyless public provider and says so (a `CLOUD` badge stays in the chat header). `free_fallback = false` keeps every request local; with a running Ollama the chat just works. The free tier is slow, so a request whose headers miss the wait (`response_timeout`, 30 s) is retried once before the turn is reported as failed
+- **Works with zero setup**: no provider, no key, no account — a session falls back to a keyless public provider and says so (a `CLOUD` badge stays in the chat header). `free_fallback = false` keeps every request local; with a running Ollama the chat just works. The free tier answers one request at a time per IP, so its first-token budget is 120 s and a `429 "still answering the previous request"` is waited out instead of failing the turn; `response_timeout` overrides the wait, `Esc` cancels it
 - **Tools the model can call**: `READ`, `SEARCH` (regex), `LIST_DIR`, `GLOB`, `RUN`, `REPLACE`, `EDIT`, `TODO_*` (a visible plan), `ASK_USER` (the loop waits for your answer), `SWITCH_MODE`, `WEB_SEARCH` (opt-in DuckDuckGo) and `SUB_AGENT` (a delegated task whose diff waits in the same review panel). Read-only tools need no confirmation; every proposed change arrives as a diff to accept or reject
 - **Plan mode**: the model gets read-only tools and has to ask you before it may edit anything
 - **Background agents** (`Alt+L`): queue a refactoring task, watch progress, review the multi-file diff, cancel; **accept is committed to git, and `u` in the panel reverts it** — the undo refuses files you edited after the apply and lands as its own `agent: revert <hash>` commit
@@ -285,7 +285,7 @@ models_path =                # /v1/models by default, /models for Pollinations
 context_max = 6000           # max runes sent as file context
 temperature = 0              # tenths (7 => 0.7); 0 = provider default
 tool_rounds = 0              # chat tool-loop cap; 0 = built-in (6)
-response_timeout = 30        # seconds to wait for response headers; a miss is retried once (DMED_RESPONSE_TIMEOUT)
+response_timeout = 30        # seconds to wait for response headers (DMED_RESPONSE_TIMEOUT); the keyless tier defaults to 120
 allow_run = ask              # always | never | ask — ask (default) confirms each shell command
 restrict_to_root = true      # keeps READ/EDIT/REPLACE inside the project root
 mode = act                   # act | plan — plan exposes read-only tools only

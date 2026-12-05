@@ -281,6 +281,39 @@ func TestChatStreamReportsABusyServerPlainly(t *testing.T) {
 	}
 }
 
+// TestFreeTierGetsALongerHeaderWait pins the split between a paid endpoint and
+// the keyless tier: the latter answers one request at a time per IP, so a
+// silent wait there is a queue, and cutting it at the generic 30s is what made
+// a slow tool round retry into a 429. A configured value still wins.
+func TestFreeTierGetsALongerHeaderWait(t *testing.T) {
+	headerWait := func(p Provider) time.Duration {
+		o, ok := p.(*openAIProvider)
+		if !ok {
+			t.Fatal("want an openAIProvider")
+		}
+		tr, ok := o.http.Transport.(*http.Transport)
+		if !ok {
+			t.Fatal("provider must use an explicit *http.Transport")
+		}
+		return tr.ResponseHeaderTimeout
+	}
+
+	free := NewProvider(Config{Type: OpenAIProvider, URL: "https://text.pollinations.ai", APIPath: "/openai"})
+	if got := headerWait(free); got != freeTierHeaderTimeout {
+		t.Errorf("free tier header wait = %v, want %v", got, freeTierHeaderTimeout)
+	}
+	paid := NewProvider(Config{Type: OpenAIProvider, URL: "https://api.openai.com", Model: "gpt-4o-mini"})
+	if got := headerWait(paid); got != responseHdrTimout {
+		t.Errorf("paid endpoint header wait = %v, want %v", got, responseHdrTimout)
+	}
+	configured := NewProvider(Config{
+		Type: OpenAIProvider, URL: "https://text.pollinations.ai", ResponseTimeout: 5 * time.Second,
+	})
+	if got := headerWait(configured); got != 5*time.Second {
+		t.Errorf("configured header wait = %v, want 5s", got)
+	}
+}
+
 func TestOpenAIStream(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {

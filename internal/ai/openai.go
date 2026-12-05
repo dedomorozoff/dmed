@@ -176,7 +176,7 @@ const (
 	streamRetryDelay = 3 * time.Second
 	// streamBusyDelay is the first pause when the server says it is still
 	// working (429); it doubles on the next attempt.
-	streamBusyDelay = 6 * time.Second
+	streamBusyDelay = 10 * time.Second
 	// streamAttempts bounds the whole sequence, so a dead endpoint still fails
 	// in a bounded time and Esc is never more than one cancel away.
 	streamAttempts = 3

@@ -40,6 +40,8 @@ func (m *Model) aiRequestOptions() ai.Options {
 //
 // model overrides the configured model when non-empty (the chat auto-picks
 // the first model the server reports).
+// aiProvider returns the provider for one model, rebuilding it when the
+// resolved settings changed. The returned value is cached on the model.
 func (m *Model) aiProvider(model string) ai.Provider {
 	if model == "" {
 		// A caller that has not resolved a model yet means "the configured
@@ -51,16 +53,20 @@ func (m *Model) aiProvider(model string) ai.Provider {
 		// The session is running on the keyless fallback (see
 		// tryFreeFallback): the user never configured anything and the
 		// configured provider did not answer.
+		//
+		// The free tier is a queue of one slot per IP, so "no headers yet"
+		// there means "still waiting for the slot", not "dead server"; the
+		// ai package gives that host a longer first-token budget on its own
+		// unless response_timeout says otherwise.
+		timeout := m.aiResponseTimeout()
 		p := config.PollinationsPreset()
 		m.ai = ai.NewProvider(ai.Config{
-			Type:       ai.OpenAIProvider,
-			URL:        m.aiFreeURL(p.BaseURL),
-			APIPath:    p.APIPath,
-			ModelsPath: p.ModelsPath,
-			Model:      model,
-			// The keyless tier is the slowest server in the room; the wait
-			// the user configured applies here too.
-			ResponseTimeout: m.aiResponseTimeout(),
+			Type:            ai.OpenAIProvider,
+			URL:             m.aiFreeURL(p.BaseURL),
+			APIPath:         p.APIPath,
+			ModelsPath:      p.ModelsPath,
+			Model:           model,
+			ResponseTimeout: timeout,
 		})
 		return m.ai
 	}
