@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -168,23 +169,40 @@ func (p *openAIProvider) setAuth(r *http.Request) {
 	r.Header.Set("Authorization", "Bearer "+guestBearer)
 }
 
-// streamRetryDelay is the pause before the single automatic retry of a chat
-// request whose headers never arrived.
-const streamRetryDelay = 2 * time.Second
+const (
+	// streamRetryDelay is the pause before retrying a request whose headers
+	// never arrived: the server is probably still generating the previous
+	// answer rather than dead.
+	streamRetryDelay = 3 * time.Second
+	// streamBusyDelay is the first pause when the server says it is still
+	// working (429); it doubles on the next attempt.
+	streamBusyDelay = 6 * time.Second
+	// streamAttempts bounds the whole sequence, so a dead endpoint still fails
+	// in a bounded time and Esc is never more than one cancel away.
+	streamAttempts = 3
+)
 
-// postStream sends the chat request and retries once when the server let the
-// header wait expire. Nothing has streamed at that point — no delta can have
-// been delivered — so sending again is safe, and the keyless public tiers are
-// slow enough to miss the window on a tool round that re-sends the whole
-// transcript. A request the user cancelled (Esc) is never retried.
+// postStream sends the chat request, waiting out a busy single-slot server
+// instead of failing. The free tiers answer one request at a time per IP, so
+// the natural failure modes are "your previous request is still running" (429)
+// and a header wait that expires while the server is still busy with that
+// previous request. Nothing has streamed in either case — no delta can have
+// been delivered — so sending the same body again cannot duplicate output. A
+// request the user cancelled (Esc) is never retried.
 func (p *openAIProvider) postStream(ctx context.Context, payload []byte) (*http.Response, error) {
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	budget := streamBusyDelay
+	for attempt := 0; attempt < streamAttempts; attempt++ {
 		if attempt > 0 {
+			wait := streamRetryDelay
+			if lastErr != nil && busy(lastErr) {
+				wait = budget
+				budget *= 2
+			}
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(streamRetryDelay):
+			case <-time.After(wait):
 			}
 		}
 		r, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url+p.apiPath+"/chat/completions", bytes.NewReader(payload))
@@ -194,15 +212,55 @@ func (p *openAIProvider) postStream(ctx context.Context, payload []byte) (*http.
 		r.Header.Set("Content-Type", "application/json")
 		p.setAuth(r)
 		resp, err := p.http.Do(r)
-		if err == nil {
-			return resp, nil
+		if err != nil {
+			lastErr = err
+			if ctx.Err() != nil || !headerTimeout(err) {
+				return nil, err
+			}
+			continue
 		}
-		lastErr = err
-		if ctx.Err() != nil || !headerTimeout(err) {
-			return nil, err
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			// Same shape as 429 on the keyless tier: the slot is busy.
+			lastErr = p.busyError(resp)
+			continue
 		}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			lastErr = p.busyError(resp)
+			if d := retryAfter(resp); d > 0 {
+				budget = d
+			}
+			continue
+		}
+		return resp, nil
 	}
 	return nil, lastErr
+}
+
+// busyError drains a "the slot is busy" response into the short message the
+// chat shows. Its JSON body explains the provider's policy to a developer, not
+// to someone waiting for an answer, so it is not pasted into the transcript.
+func (p *openAIProvider) busyError(resp *http.Response) error {
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	_ = resp.Body.Close()
+	return fmt.Errorf("%s is still answering the previous request (%s); wait a few seconds and retry", p.host, resp.Status)
+}
+
+// busy reports whether the last failure was the server saying "one at a time".
+func busy(err error) bool {
+	return strings.Contains(err.Error(), "still answering the previous request")
+}
+
+// retryAfter reads the standard Retry-After hint (whole seconds), 0 when the
+// server sent none.
+func retryAfter(resp *http.Response) time.Duration {
+	v := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 120 {
+		return time.Duration(n) * time.Second
+	}
+	return 0
 }
 
 // headerTimeout reports whether the transport gave up waiting for the response

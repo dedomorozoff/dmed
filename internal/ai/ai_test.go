@@ -227,6 +227,60 @@ func TestChatStreamDoesNotRetryACancelledRequest(t *testing.T) {
 	}
 }
 
+// TestChatStreamWaitsOutABusyServer pins the single-slot behaviour of the free
+// tiers: a 429 there means "your previous request is still running", not "you
+// are out of quota", so the chat waits and asks again instead of dying.
+func TestChatStreamWaitsOutABusyServer(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if atomic.AddInt32(&hits, 1) == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"code":"RATE_LIMITED","message":"Your previous request is still running."}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	p := NewProvider(Config{Type: OpenAIProvider, URL: srv.URL, Model: "m"})
+	var got strings.Builder
+	if err := p.ChatStream(context.Background(), Request{}, Handler{Delta: func(s string) { got.WriteString(s) }}); err != nil {
+		t.Fatalf("the busy slot should have been waited out: %v", err)
+	}
+	if got.String() != "ok" {
+		t.Fatalf("streamed %q, want ok", got.String())
+	}
+	if n := atomic.LoadInt32(&hits); n != 2 {
+		t.Fatalf("requests = %d, want one retry after the 429", n)
+	}
+}
+
+// TestChatStreamReportsABusyServerPlainly: the transcript gets one readable
+// sentence, not a provider's JSON policy blob.
+func TestChatStreamReportsABusyServerPlainly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":"RATE_LIMITED","message":"Your previous request is still running."}}`))
+	}))
+	defer srv.Close()
+
+	p := NewProvider(Config{Type: OpenAIProvider, URL: srv.URL, Model: "m"})
+	err := p.ChatStream(context.Background(), Request{}, Handler{Delta: func(string) {}})
+	if err == nil {
+		t.Fatal("a server that never answers must fail the turn")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "still answering the previous request") {
+		t.Fatalf("error %q does not explain the busy slot", msg)
+	}
+	if strings.Contains(msg, "RATE_LIMITED") || strings.Contains(msg, "{") {
+		t.Fatalf("error %q dumps the provider JSON", msg)
+	}
+}
+
 func TestOpenAIStream(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {

@@ -250,12 +250,16 @@ func coreToolDefs() []ai.ToolDef {
 			},
 		},
 		{
-			Name:        "EDIT",
-			Description: "Replace the ENTIRE content of a file. Use for new files or large rewrites; prefer REPLACE for small surgical edits. Call this only after READING the file.",
+			Name: "EDIT",
+			// The old text ended with "call this only after READING the file",
+			// which contradicts its own first sentence for a new file: a model
+			// that obeyed it went LIST_DIR hunting for a file that did not exist
+			// yet instead of creating one.
+			Description: "Write a whole file: create it, or replace all of its content. Use this for new files and large rewrites; prefer REPLACE for small surgical edits. A new file needs no READ and no LIST_DIR first — pass the path and the content. The proposal goes to diff review before it reaches disk.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"path":    map[string]any{"type": "string", "description": "relative or absolute path to the file"},
+					"path":    map[string]any{"type": "string", "description": "path relative to the project root (missing directories are created)"},
 					"content": map[string]any{"type": "string", "description": "complete new file content"},
 				},
 				"required": []string{"path", "content"},
