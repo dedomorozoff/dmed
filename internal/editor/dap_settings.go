@@ -24,6 +24,7 @@ var dapSettingsFields = []struct {
 	{name: "Mode", kind: "text"},
 	{name: "Program", kind: "text"},
 	{name: "Args", kind: "text"},
+	{name: "Build", kind: "text"},
 	{name: "Stop On Entry", kind: "bool"},
 	{name: "Launch JSON", kind: "text"},
 	{name: "Auto Detect", kind: "bool"},
@@ -49,31 +50,36 @@ func (m *Model) startDAPCfg() {
 }
 
 func (m *Model) dapFieldValue(i int) string {
-	switch i {
-	case 0:
+	if i < 0 || i >= len(dapSettingsFields) {
+		return ""
+	}
+	switch dapSettingsFields[i].name {
+	case "Adapter Cmd":
 		return m.cfg.Debug.AdapterCmd
-	case 1:
+	case "Adapter Mode":
 		return m.cfg.Debug.AdapterMode
-	case 2:
+	case "Adapter Args":
 		return m.cfg.Debug.AdapterArgs
-	case 3:
+	case "Launch Type":
 		return m.cfg.Debug.LaunchType
-	case 4:
+	case "Launch Request":
 		return m.cfg.Debug.LaunchRequest
-	case 5:
+	case "Mode":
 		return m.cfg.Debug.Mode
-	case 6:
+	case "Program":
 		return m.cfg.Debug.Program
-	case 7:
+	case "Args":
 		return m.cfg.Debug.Args
-	case 8:
+	case "Build":
+		return m.cfg.Debug.Build
+	case "Stop On Entry":
 		if m.cfg.Debug.StopOnEntry {
 			return "yes"
 		}
 		return "no"
-	case 9:
+	case "Launch JSON":
 		return m.cfg.Debug.LaunchJSON
-	case 10:
+	case "Auto Detect":
 		if m.cfg.Debug.AutoDetect {
 			return "yes"
 		}
@@ -103,20 +109,25 @@ func (m *Model) cycleDAPChoice(i, d int) {
 
 func (m *Model) commitDAPField() {
 	v := strings.TrimSpace(string(m.dapCfgIn))
-	switch m.dapCfgField {
-	case 0:
+	if m.dapCfgField < 0 || m.dapCfgField >= len(dapSettingsFields) {
+		return
+	}
+	switch dapSettingsFields[m.dapCfgField].name {
+	case "Adapter Cmd":
 		m.cfg.Debug.AdapterCmd = v
-	case 2:
+	case "Adapter Args":
 		m.cfg.Debug.AdapterArgs = v
-	case 3:
+	case "Launch Type":
 		m.cfg.Debug.LaunchType = v
-	case 5:
+	case "Mode":
 		m.cfg.Debug.Mode = v
-	case 6:
+	case "Program":
 		m.cfg.Debug.Program = v
-	case 7:
+	case "Args":
 		m.cfg.Debug.Args = v
-	case 9:
+	case "Build":
+		m.cfg.Debug.Build = v
+	case "Launch JSON":
 		m.cfg.Debug.LaunchJSON = v
 	}
 }
@@ -204,7 +215,7 @@ func (m Model) dapCfgPanel(h int) []string {
 }
 
 func (m Model) dapCfgEditLine() string {
-	if m.dapCfgField == 8 || m.dapCfgField == 10 {
+	if m.dapCfgField < 0 || m.dapCfgField >= len(dapSettingsFields) || dapSettingsFields[m.dapCfgField].kind == "bool" {
 		// Bool rows are cycled, never edited inline.
 		return m.dapCfgBottom()
 	}

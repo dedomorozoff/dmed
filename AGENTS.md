@@ -271,7 +271,13 @@ The code is split into focused internal packages:
   call counts for `toolBatchTouchesDisk`, and plan mode drops `mcp_` names by
   prefix because a server's declared capability is a claim, not a guarantee),
   `dap.go` (DAP session lifecycle: async adapter start, launch/attach,
-  breakpoints, continue/step, panel state), `dap_panel.go`
+  breakpoints, continue/step, panel state), `dap_cpp.go` (C/C++ debugging:
+  the adapter probe — lldb-dap, CodeLLDB's codelldb, or `gdb -q -i dap` — the
+  built-executable lookup, and the pre-launch build plan: a configured CMake
+  tree, a Makefile, or a single-file `cc -g -O0`. `[debug] build` overrides it
+  with a shell line. GDB answers `launch` only after `configurationDone`, which
+  is why the DAP client has `LaunchNoWait` and this path uses it — the serial
+  launch → breakpoints → configurationDone order deadlocked there), `dap_panel.go`
   (threads/stack/variables/console panel rendering).
 - `internal/agent/` — background AI agents (the project-rule core).
   `queue.go` — thread-safe task queue with progress/cancel; each worker
@@ -330,7 +336,11 @@ The code is split into focused internal packages:
   launchers, initialize/launch/configurationDone, breakpoints,
   continue/next/stepIn/stepOut, threads/stackTrace/scopes/variables/evaluate,
   and event dispatch. The transport and protocol are adapter-agnostic; the
-  Go/Delve wiring lives in `internal/editor/dap.go`.
+  Go/Delve wiring lives in `internal/editor/dap.go`. `LaunchNoWait` exists for
+  GDB, which answers `launch` only after `configurationDone` — waiting in place
+  there deadlocks the very sequence that completes the launch, so the editor
+  sends it, pushes breakpoints, finishes configuration and collects the answer
+  last.
 - `internal/dbgp/` — own DBGp client for engines that do not speak DAP
   (Xdebug/PHP): NUL-framed XML over TCP, the `<init>` handshake, breakpoints,
   run/step, stack/context/property variables, and eval, all exposed through the

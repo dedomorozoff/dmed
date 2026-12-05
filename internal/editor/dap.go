@@ -56,12 +56,14 @@ type dapLaunchMsg struct {
 
 // dapStartMsg reports the outcome of the async adapter start (spawn +
 // initialize handshake). gen lets the UI drop results from a session that was
-// already superseded by stop/restart.
+// already superseded by stop/restart. console asks for the debug panel to be
+// opened on failure — a build's compiler errors are only readable there.
 type dapStartMsg struct {
 	cl       debugBackend
 	gen      int
 	supports bool
 	adapter  string // resolved adapter base name, for the status bar
+	console  bool   // show the panel even though nothing was attached
 	err      error
 }
 
@@ -130,20 +132,39 @@ const (
 
 // dapAdapterCommand resolves the effective adapter binary and argv for a DAP
 // session. Delve exposes the DAP server under its `dap` subcommand, so the
-// default "dlv" is always invoked as `dlv dap ...`; generic adapters
-// (debugpy, lldb-dap, ...) take the given args verbatim.
+// default "dlv" is always invoked as `dlv dap ...`; GDB is a CLI debugger
+// first and needs `-i dap` to become a DAP server; generic adapters (debugpy,
+// lldb-dap, ...) take the given args verbatim.
 func dapAdapterCommand(adapter, args string) (string, []string) {
 	argv := []string{}
 	if args != "" {
 		argv = strings.Fields(args)
 	}
 	base := strings.ToLower(filepath.Base(adapter))
-	if base == "dlv" || base == "dlv.exe" {
+	switch base {
+	case "dlv", "dlv.exe":
 		if len(argv) == 0 || argv[0] != "dap" {
 			argv = append([]string{"dap"}, argv...)
 		}
+	case "gdb", "gdb.exe":
+		if !hasInterpreterDAP(argv) {
+			argv = append([]string{"-q", "-i", "dap"}, argv...)
+		}
 	}
 	return adapter, argv
+}
+
+// hasInterpreterDAP reports whether the args already select GDB's DAP mode.
+func hasInterpreterDAP(argv []string) bool {
+	for i, a := range argv {
+		if a == "-i" || a == "--interpreter" {
+			return i+1 < len(argv) && argv[i+1] == "dap"
+		}
+		if strings.HasPrefix(a, "--interpreter=") {
+			return strings.TrimPrefix(a, "--interpreter=") == "dap"
+		}
+	}
+	return false
 }
 
 // dapLangPreset describes the [debug] adapter a language debugs with.
@@ -158,7 +179,8 @@ type dapLangPreset struct {
 
 // dapLangPresets maps chroma language tags (syntax.Lang) to their debug
 // adapters. Go is the editor's default; PHP is debugged by spawning the
-// interpreter with Xdebug, which dials back to us over DBGp. Add more
+// interpreter with Xdebug, which dials back to us over DBGp; C and C++ use
+// whichever lldb-dap/codelldb/gdb the machine has (dapCppAdapter). Add more
 // languages here as they gain solid DAP/DBGp support.
 var dapLangPresets = map[string]dapLangPreset{
 	"go": {
@@ -167,6 +189,12 @@ var dapLangPresets = map[string]dapLangPreset{
 		mode:        "debug",
 		launchType:  "go",
 	},
+	// C and C++ debug a compiled binary, not the source: the program path is
+	// resolved to the built executable (dapCppExec) and an auto-detected build
+	// runs before the adapter starts. The "type" field is only a label for
+	// these adapters — lldb-dap and GDB both ignore it.
+	"c":   {adapter: "lldb-dap", adapterMode: "stdio", launchType: "lldb"},
+	"cpp": {adapter: "lldb-dap", adapterMode: "stdio", launchType: "lldb"},
 	"php": {
 		adapter:     "php",
 		adapterMode: "dbgp",
@@ -239,6 +267,15 @@ func (m Model) dapLangPreset() (config.DebugConfig, bool) {
 				d.AdapterCmd = "node"
 				d.AdapterArgs = script
 			}
+		}
+		// C/C++ has no single reference adapter: take whichever lldb-dap,
+		// codelldb or GDB in DAP mode this machine actually has. Nothing
+		// found leaves adapter_cmd empty on purpose so the start reports the
+		// install hint instead of spawning a bare binary.
+		if preset.adapter == "lldb-dap" {
+			cmd, args := dapCppAdapter()
+			d.AdapterCmd = cmd
+			d.AdapterArgs = args
 		}
 	}
 	if d.Mode == "debug" {
@@ -320,6 +357,22 @@ func dapJsDebugError() error {
 	return fmt.Errorf("debug: vscode-js-debug adapter not found — install the \"JavaScript Debugger\" VS Code extension, `npm i -g @vscode/js-debug-adapter`, or point [debug] adapter_cmd at `node` and adapter_args at its src/dap.js (or set DMED_JS_DEBUG)")
 }
 
+// dapAdapterMissingError explains an empty adapter_cmd: the language presets
+// leave it empty on purpose when the adapter they need is not installed, so
+// the user gets an install hint instead of a bare interpreter that cannot
+// speak DAP.
+func (m Model) dapAdapterMissingError() error {
+	if t := m.cur(); t != nil {
+		switch t.lang() {
+		case "js", "jsx", "ts":
+			return dapJsDebugError()
+		case "c", "cpp":
+			return dapCppAdapterError()
+		}
+	}
+	return fmt.Errorf("debug: no adapter for this file — set [debug] adapter_cmd")
+}
+
 // dapStartCmd spawns the DAP adapter and completes the initialize handshake
 // in the background so the UI never blocks on adapter startup. The outcome
 // arrives as a dapStartMsg stamped with the session generation; results from
@@ -333,6 +386,12 @@ func (m *Model) dapStartCmd() tea.Cmd {
 			adapter = "xdebug" // connect mode spawns nothing; display name only
 		case "dbgp":
 			adapter = "php"
+		case "stdio":
+			// A stdio preset with no adapter is a language whose adapter is not
+			// installed (js-debug, lldb-dap/gdb): say so instead of falling back
+			// to Delve, which cannot debug any of those files.
+			errMissing := m.dapAdapterMissingError()
+			return func() tea.Msg { return dapStartMsg{gen: m.dapGen, err: errMissing} }
 		default:
 			adapter = "dlv"
 		}
@@ -343,12 +402,21 @@ func (m *Model) dapStartCmd() tea.Cmd {
 	}
 	isConnect := mode == "connect"
 	isDBGP := mode == "dbgp"
-	// The deduced JS preset leaves adapter_cmd empty on purpose when the
-	// vscode-js-debug adapter script is not installed anywhere we know of, so
-	// the user gets an actionable error instead of a bare node process that
-	// cannot speak DAP.
-	if adapter == "" && !isConnect && !isDBGP {
-		return func() tea.Msg { return dapStartMsg{gen: m.dapGen, err: dapJsDebugError()} }
+	// C/C++ debug a compiled program: collect the source and its pre-launch
+	// build on the UI thread, then let the start goroutine run both before the
+	// adapter comes up. Attach sessions debug someone else's process, so they
+	// never build.
+	var cppSrc, cppLangTag string
+	if t := m.cur(); t != nil && t.path != "" && cppLang(t.lang()) {
+		cppSrc, cppLangTag = t.path, t.lang()
+	}
+	build, hasBuild := m.dapBuildPlan(dc, cppLangTag, cppSrc)
+	if dc.LaunchRequest == "attach" {
+		hasBuild = false
+	}
+	if hasBuild {
+		// A cmake build can take a while; say what the wait is for.
+		m.msg = "debug: building"
 	}
 	// In connect/dbgp mode adapter_args is the endpoint address, not CLI
 	// arguments for an adapter process, so skip the Delve/stdio splitting.
@@ -387,6 +455,25 @@ func (m *Model) dapStartCmd() tea.Cmd {
 			case ch <- dapEventMsg{ev: e, gen: gen}:
 			default: // drop if the UI is backed up
 			}
+		}
+		if err := dapAdapterSanityCheck(cmdAdapter); err != nil {
+			return dapStartMsg{gen: gen, err: err}
+		}
+		if hasBuild {
+			var lines []string
+			emit := func(line string) {
+				lines = append(lines, line)
+				onEvent(dap.Event{Kind: dap.EventOutput, Output: "build | " + line})
+			}
+			if err := runDAPBuild(build, emit); err != nil {
+				return dapStartMsg{gen: gen, console: true,
+					err: fmt.Errorf("debug build failed: %s", buildFailureSummary(lines, err))}
+			}
+		}
+		if cppSrc != "" && dc.Program == "" && dapCppExec(cppSrc) == "" {
+			// Nothing to run yet is the one failure a user cannot guess from
+			// "program not specified" coming out of the adapter.
+			return dapStartMsg{gen: gen, console: true, err: dapCppExecError(cppSrc)}
 		}
 		var (
 			cl  debugBackend
@@ -437,6 +524,7 @@ func (m *Model) dapLaunchCmd() tea.Cmd {
 	bps := m.dapBreakSnapshot()
 	supports := m.dapSupportsConfigDone
 	launchArgs, err := m.dapLaunchArgs()
+	gdbDAP := isGDBAdapter(m.dapDebugCfg().AdapterCmd)
 	gen := m.dapGen
 	return func() tea.Msg {
 		if err != nil {
@@ -448,7 +536,24 @@ func (m *Model) dapLaunchCmd() tea.Cmd {
 		// configurationDone lets the debuggee run — the order VS Code uses.
 		// Pushing them first aborted the launch before it started, which also
 		// left F5 permanently stuck on the "session already attached" guard.
-		if err := cl.Launch(launchArgs); err != nil {
+		//
+		// GDB in DAP mode answers launch only *after* configurationDone, so
+		// there the request is sent without blocking and its answer is
+		// collected once the sequence is complete. Waiting on it in place
+		// deadlocked the session at "launch" forever.
+		var waitLaunch func() error
+		if gdbDAP {
+			if al, ok := cl.(interface {
+				LaunchNoWait(map[string]interface{}) (func() error, error)
+			}); ok {
+				waitLaunch, err = al.LaunchNoWait(launchArgs)
+			} else {
+				err = cl.Launch(launchArgs)
+			}
+		} else {
+			err = cl.Launch(launchArgs)
+		}
+		if err != nil {
 			return dapLaunchMsg{err: err, gen: gen}
 		}
 		paths := make([]string, 0, len(bps))
@@ -472,6 +577,11 @@ func (m *Model) dapLaunchCmd() tea.Cmd {
 		}
 		if supports {
 			_ = cl.ConfigureDone()
+		}
+		if waitLaunch != nil {
+			if err := waitLaunch(); err != nil {
+				return dapLaunchMsg{err: fmt.Errorf("launch: %w", err), gen: gen}
+			}
 		}
 		return dapLaunchMsg{gen: gen, bps: sync}
 	}
@@ -536,6 +646,11 @@ func (m Model) dapProgram() string {
 			if st, err := os.Stat(t.path); err == nil && !st.IsDir() {
 				return t.path
 			}
+		case "c", "cpp":
+			// The debuggee is the built program, not the translation unit. No
+			// executable yet resolves to "" and dapStartCmd reports the build
+			// hint instead of handing the adapter a source file.
+			return dapCppExec(t.path)
 		}
 		if filepath.Ext(t.path) == ".go" && !pathInGoModule(filepath.Dir(t.path)) {
 			return t.path

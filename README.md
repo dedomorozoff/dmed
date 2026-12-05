@@ -64,7 +64,7 @@ AI is part of the workflow, not the point of it: agents read, propose and run �
 - **Persistent built-in terminal** (`Alt+T`): ConPTY/PTY shell with ANSI colors, resize, paste, mouse forwarding and full-screen TUI support
 - **LSP**: diagnostics in the gutter, completion, go-to-definition (`F12`/`Ctrl+Click`), **rename** (`Ctrl+Alt+R`), **code actions** (`Ctrl+Alt+Q`), **format document** (`Ctrl+Alt+F` — the language server lays out the file, `gofmt` via gopls, `prettier` via the TS server; the result lands in the buffer unsaved, `Ctrl+S` keeps it). Missing servers print their install hint.
 - **Autocompletion** (`Ctrl+Space`, auto-trigger): buffer words + LSP for Go, Python, TS/JS, Rust, C/C++, Lua, Ruby, PHP, Zig, JSON, YAML, CSS, HTML
-- **Debugger** (`Ctrl+Alt+D`): DAP-based — gutter breakpoints (`F4` or left-click, bookmarks on middle-click), run/continue (`F5`), steps (`F6`/`F7`/`Shift+F7`), stop (`Shift+F5`); a threads/stack/variables/console panel that is fully mouse-driven with expression eval. Go/Delve and PHP/Xdebug (own DBGp client) out of the box; any other adapter (debugpy, lldb-dap, node/js-debug) via `[debug]` config.
+- **Debugger** (`Ctrl+Alt+D`): DAP-based — gutter breakpoints (`F4` or left-click, bookmarks on middle-click), run/continue (`F5`), steps (`F6`/`F7`/`Shift+F7`), stop (`Shift+F5`); a threads/stack/variables/console panel that is fully mouse-driven with expression eval. Go/Delve, C/C++ (lldb-dap, CodeLLDB or GDB 14+) and PHP/Xdebug (own DBGp client) out of the box; any other adapter (debugpy, node/js-debug) via `[debug]` config.
 - **Lua plugins**: keybindings, palette commands and events; hot-reload; built-in plugin store
 - **Localization** en/ru, switchable from the palette
 - **Command palette** (`Ctrl+P`/`F2`) — everything above is reachable, searchable and documented there
@@ -312,6 +312,7 @@ branch = main
 mode = debug                 # launch mode passed to the adapter (debug/test/exec for Delve)
 program =                    # package dir / executable; empty = active file dir
 args =
+build =                      # command run before launch (C/C++ auto-detects one)
 adapter_cmd = dlv            # adapter binary (dlv, debugpy-adapter, lldb-dap, node, ...)
 adapter_mode = reverse       # reverse (adapter dials us back) | stdio
 launch_type = go
@@ -331,6 +332,13 @@ launch_json = {"justMyCode": false}
 ```
 
 The VS Code "JavaScript Debugger" (`ms-vscode.js-debug`, adapter script `src/dap.js`) is auto-detected for `.js/.ts` files from `~/.vscode*/extensions`, `~/.cursor/extensions` and `~/node_modules`; `DMED_JS_DEBUG` pins it explicitly. Attaching to `node --inspect-brk app.js`: `launch_request = attach`, `launch_json = {"port": 9229}`.
+
+C and C++ need no adapter of their own in the config: `F5` on a `.c`/`.cpp` file picks the first one it finds — `lldb-dap`/`lldb-vscode` (on `PATH`, in LLVM's usual install directories, or inside a CodeLLDB VS Code extension) or GDB 14+ in its DAP mode (`gdb -q -i dap`, the usual MinGW setup); `DMED_CPP_DAP=/path/to/adapter` pins one. Since those debug a compiled program rather than the source, a build runs before the adapter starts: `cmake --build <dir>` when a configured CMake tree exists, `make` when there is a Makefile, otherwise a single-file `cc -g -O0`/`g++ -g -O0`. Its output goes to the debug console, and a failed build opens the panel on the compiler's first error. `build =` overrides the whole step with a shell command of your own, and `program =` still pins the binary:
+
+```ini
+[debug]
+build = cmake -S . -B build && cmake --build build
+```
 
 ### `.editorconfig`
 

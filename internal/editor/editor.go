@@ -1764,6 +1764,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.dapRunState = dapIdle
 			m.msg = msg.err.Error()
+			if msg.console {
+				// A failed build's compiler output is only readable in the panel.
+				m.dapOpen = true
+				m.termOpen = false
+			}
 			return m, nil
 		}
 		m.dapClient = msg.cl

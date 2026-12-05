@@ -369,7 +369,10 @@ func StartConnectWithTransportAndProcess(transport, addr, rootDir string, onEven
 
 const callTimeout = 60 * time.Second
 
-func (c *Client) call(command string, args interface{}) (json.RawMessage, error) {
+// sendRequest registers a waiter and writes one request, returning the id and
+// the channel its answer will arrive on. call() is the blocking form;
+// LaunchNoWait needs the halves separately.
+func (c *Client) sendRequest(command string, args interface{}) (int64, chan *callResult, error) {
 	seq := c.Seq()
 	ch := make(chan *callResult, 1)
 
@@ -380,7 +383,7 @@ func (c *Client) call(command string, args interface{}) (json.RawMessage, error)
 	req := rpcRequest{Type: "request", Seq: seq, Command: command, Args: args}
 	data, err := json.Marshal(req)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	if err := c.send(data); err != nil {
 		// The write failed (broken pipe / dead adapter): unblock the waiter.
@@ -390,15 +393,43 @@ func (c *Client) call(command string, args interface{}) (json.RawMessage, error)
 			w <- &callResult{err: err}
 		}
 		c.mu.Unlock()
-		return nil, err
+		return 0, nil, err
 	}
+	return seq, ch, nil
+}
 
+// awaitCall waits for one registered request's answer.
+func awaitCall(ch chan *callResult, command string) (json.RawMessage, error) {
 	select {
 	case res := <-ch:
 		return res.body, res.err
 	case <-time.After(callTimeout):
 		return nil, fmt.Errorf("dap: %s timed out", command)
 	}
+}
+
+func (c *Client) call(command string, args interface{}) (json.RawMessage, error) {
+	_, ch, err := c.sendRequest(command, args)
+	if err != nil {
+		return nil, err
+	}
+	return awaitCall(ch, command)
+}
+
+// LaunchNoWait sends a launch/attach request and returns a function that waits
+// for its answer. GDB answers launch only after configurationDone — that
+// request is what actually starts the debuggee — so a client that blocked
+// here deadlocked the very sequence that completes the launch. Adapters that
+// answer immediately (Delve, lldb-dap, debugpy) keep using Launch.
+func (c *Client) LaunchNoWait(args map[string]interface{}) (func() error, error) {
+	_, ch, err := c.sendRequest("launch", args)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		_, err := awaitCall(ch, "launch")
+		return err
+	}, nil
 }
 
 func (c *Client) notify(command string, args interface{}) error {

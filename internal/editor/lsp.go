@@ -62,7 +62,7 @@ func lspServerFor(ext string) (cmd string, args []string, langID string) {
 		return "rust-analyzer", nil, "rust"
 	case ".c", ".h":
 		return "clangd", nil, "c"
-	case ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx":
+	case ".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".h++":
 		return "clangd", nil, "cpp"
 	case ".lua":
 		return "lua-language-server", nil, "lua"
@@ -131,6 +131,8 @@ func lspInstallFor(bin string) string {
 		return "npm i -g typescript-language-server typescript"
 	case "rust-analyzer":
 		return "rustup component add rust-analyzer"
+	case "clangd":
+		return "install LLVM (clangd ships with it): https://clangd.llvm.org/installation"
 	case "solargraph":
 		return "gem install solargraph"
 	case "intelephense":

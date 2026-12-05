@@ -51,6 +51,12 @@ type DebugConfig struct {
 	Program string
 	// Args are whitespace-separated arguments passed to the debuggee.
 	Args string
+	// Build is a command run (through the user's shell) before the adapter
+	// starts, in the project directory — the C/C++ equivalent of a pre-launch
+	// task, since those languages debug a compiled binary rather than the
+	// source. Empty auto-detects one for C/C++ (CMake's build tree, a Makefile,
+	// or a single-file compiler invocation).
+	Build string
 	// StopOnEntry pauses at the first instruction after launch.
 	StopOnEntry bool
 
@@ -439,6 +445,7 @@ func Defaults() Config {
 			Mode:          "debug",
 			Program:       "",
 			Args:          "",
+			Build:         "",
 			StopOnEntry:   false,
 			AdapterCmd:    "dlv",
 			AdapterMode:   "reverse",
@@ -765,6 +772,9 @@ func loadFile(path string, cfg *Config) {
 		if v, ok := s["args"]; ok {
 			cfg.Debug.Args = v
 		}
+		if v, ok := s["build"]; ok {
+			cfg.Debug.Build = v
+		}
 		if v, ok := s["stop_on_entry"]; ok {
 			cfg.Debug.StopOnEntry = parseBool(v)
 		}
@@ -1022,6 +1032,7 @@ func WriteDebug(path string, d DebugConfig) (int, error) {
 		{"mode", d.Mode},
 		{"program", d.Program},
 		{"args", d.Args},
+		{"build", d.Build},
 		{"stop_on_entry", boolStr(d.StopOnEntry)},
 		{"launch_json", d.LaunchJSON},
 		{"auto_detect", boolStr(d.AutoDetect)},

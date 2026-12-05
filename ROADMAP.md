@@ -280,6 +280,24 @@ in the Makefile as insurance).
 - [x] Fixed PgDn across the whole application: in bubbletea v2 the key string is
       `pgdown`, while handlers matched the outdated `pgdn` (dead branches in chat,
       DAP, git, terminal, diff, AI panels, completion).
+- [x] C/C++ debugging: a `c`/`cpp` preset on `clangd`'s languages
+      (`.cxx`, `.cc`, `.hxx`, `.hh`, `.h++`, `.c++` added to the tag table and
+      the LSP table, with clangd's install hint). The adapter is whichever one
+      the machine has — `lldb-dap`/`lldb-vscode` on PATH or in LLVM's usual
+      install dirs, CodeLLDB inside a VS Code-family extension, or GDB 14+ in
+      its own DAP mode (`gdb -q -i dap`), which is what a MinGW-only Windows
+      box has; `DMED_CPP_DAP` pins one. C/C++ debug a compiled binary, so the
+      program is resolved to the built executable (beside the source, `build/`,
+      `bin/`, `out/`, `cmake-build-*`) and a pre-launch build runs first:
+      `cmake --build <dir>` when a configured CMake tree exists, `make` when a
+      Makefile does, otherwise `cc -g -O0`/`g++ -g -O0` for a single file.
+      `[debug] build` overrides that with a shell line of the user's own. The
+      build streams into the debug console and a failed one opens the panel on
+      the compiler's first error. GDB's deferred `launch` answer (it replies
+      only after `configurationDone`) is why the DAP client grew a
+      non-blocking launch. `TestGdbCppBreakpointHit` drives the whole path —
+      gcc build, breakpoint, stop line, exit — against a real toolchain, and
+      skips without one.
 
 ### M8 — agentic tooling
 
