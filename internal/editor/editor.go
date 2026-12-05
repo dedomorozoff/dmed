@@ -655,6 +655,7 @@ type Model struct {
 	dapConsoleScroll      int // console lines scrolled back from the newest
 	dapPanelRows          int // panel height override; 0 = a quarter of the terminal
 	dapSupportsConfigDone bool
+	dapErrText            string              // last start/launch failure, shown in the panel
 	dapDeduced            *config.DebugConfig // language-detected [debug] for the live session
 
 	// DAP settings wizard (debug/launch configuration dialog)
@@ -1601,11 +1602,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case msg.Err != nil:
 			m.chatBusy = false
-			m.chatErr = msg.Err.Error()
+			// The failure belongs in the transcript, not in a status field the
+			// next send wipes: a turn that died on a provider timeout is exactly
+			// the thing the user scrolls back to read, and the queue parked
+			// behind it is explained by it.
+			m.chatMsgs = append(m.chatMsgs, ai.Message{Role: chatRoleError, Content: msg.Err.Error()})
+			m.chatErr = ""
 			if m.chatCancel != nil {
 				m.chatCancel()
 				m.chatCancel = nil
 			}
+			m.saveChatThread()
 			m.rebuildChatRows()
 			return m, nil
 		case msg.Done:
@@ -1858,6 +1865,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.dapRunState = dapIdle
 			m.msg = msg.err.Error()
+			// The status bar truncates a long message (an install hint, a
+			// pinned-adapter refusal); the panel is already open, so show it
+			// there in full as well.
+			m.dapErrText = msg.err.Error()
 			if msg.console {
 				// A failed build's compiler output is only readable in the panel.
 				m.dapOpen = true
@@ -1867,6 +1878,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.dapClient = msg.cl
 		m.dapSupportsConfigDone = msg.supports
+		m.dapErrText = ""
 		m.msg = "debug: " + msg.adapter + " attached"
 		return m, m.dapLaunchCmd()
 	case dapLaunchMsg:
@@ -1878,6 +1890,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.dapRunState = dapIdle
 			m.msg = "debug launch: " + msg.err.Error()
+			m.dapErrText = "debug launch: " + msg.err.Error()
 			// The adapter never produced a debuggee. Release it so F5 can
 			// launch again: leaving the client attached while the state reads
 			// idle made the "session already attached" guard swallow every

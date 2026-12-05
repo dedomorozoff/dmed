@@ -241,7 +241,12 @@ The code is split into focused internal packages:
   chat, not a log: a user message is a bordered bubble the panel draws from the
   row's `w` (inner width, so the rules and the lines agree) and the assistant
   speaks from a coloured gutter bar, so both speaker marks are row *kinds* — the
-  mouse and the clipboard still map a row to its text, never to a label),
+  mouse and the clipboard still map a row to its text, never to a label. A turn
+  that dies is history too: `chatRoleError` messages are painted red, saved with
+  the thread and stripped from the wire copy, because the status field they used
+  to live in was wiped by the next send. A queue a failed turn left behind is
+  served in order — a new prompt joins it instead of jumping the line — and Esc
+  on the idle panel throws it away before it closes the panel),
   `chat_slash.go` (slash commands: `/name args` expands a template
   before submit — project `.dmed/templates` beats `~/.dmed/templates` beats the
   built-ins, scanned at submit because templates are edited in the very editor
@@ -334,7 +339,9 @@ The code is split into focused internal packages:
   call counts for `toolBatchTouchesDisk`, and plan mode drops `mcp_` names by
   prefix because a server's declared capability is a claim, not a guarantee),
   `dap.go` (DAP session lifecycle: async adapter start, launch/attach,
-  breakpoints, continue/step, panel state), `dap_cpp.go` (C/C++ debugging:
+  breakpoints, continue/step, panel state; a start or launch that fails keeps
+  its explanation in `dapErrText` and the panel paints it in full above the
+  columns, since the status bar cuts the install hints), `dap_cpp.go` (C/C++ debugging:
   the adapter probe — lldb-dap, CodeLLDB's codelldb, or `gdb -q -i dap` — the
   built-executable lookup, and the pre-launch build plan: a configured CMake
   tree, a Makefile, or a single-file `cc -g -O0`. `[debug] build` overrides it

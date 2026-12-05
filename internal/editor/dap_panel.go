@@ -27,6 +27,16 @@ func (m Model) debugPanel() []string {
 	rows := make([]string, 0, h)
 	rows = append(rows, m.dapHeader(w))
 	body := h - 1
+	// A failure to start is the one message the user needs in full: it says
+	// which adapter is missing or which config key to change, and the status
+	// bar cuts it. It takes the top of the body, above the columns.
+	for _, line := range m.dapErrorRows(w, body) {
+		rows = append(rows, line)
+		body--
+	}
+	if body < 1 {
+		body = 1
+	}
 	if m.dapInputVisible() {
 		rows = append(rows, m.dapColumns(body-1, w)...)
 		rows = append(rows, m.dapInputRow(w))
@@ -34,6 +44,25 @@ func (m Model) debugPanel() []string {
 		rows = append(rows, m.dapColumns(body, w)...)
 	}
 	return rows
+}
+
+// dapErrorRows wraps the last start/launch failure for the panel body. It
+// keeps at most three lines so the columns stay usable, and hides entirely when
+// the body is too short to spare a row.
+func (m Model) dapErrorRows(w, body int) []string {
+	if m.dapErrText == "" || body < 3 {
+		return nil
+	}
+	lines := wrapRunes(m.dapErrText, max(8, w-3))
+	if len(lines) > 3 {
+		lines = lines[:3]
+		lines[2] += m.g.ellipsis
+	}
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, gitDelStyle.Render(" ! "+l)+strings.Repeat(" ", max(0, w-len([]rune(l))-3)))
+	}
+	return out
 }
 
 // dapInputVisible reports whether the evaluator input row is shown: only while

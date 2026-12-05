@@ -234,6 +234,11 @@ func (m *Model) handleChat(s string, msg tea.KeyPressMsg) tea.Cmd {
 		if m.chatBusy {
 			return m.chatStop()
 		}
+		// A queue a failed turn left behind is the next thing the user would
+		// want to throw away: closing the panel would only hide it.
+		if m.dropChatQueue() {
+			return nil
+		}
 		m.closeChat()
 	case "chat.stop":
 		// Ctrl+C stops a running stream; if idle it closes the chat.
@@ -491,8 +496,16 @@ func (m *Model) copyChatLast() {
 	text := m.chatErr
 	if text == "" {
 		for i := len(m.chatMsgs) - 1; i >= 0; i-- {
-			if m.chatMsgs[i].Role == "assistant" && m.chatMsgs[i].Content != "" {
+			if m.chatMsgs[i].Content == "" {
+				continue
+			}
+			switch m.chatMsgs[i].Role {
+			case "assistant":
 				text = m.chatMsgs[i].Content
+			case chatRoleError:
+				text = m.chatMsgs[i].Content
+			}
+			if text != "" {
 				break
 			}
 		}
@@ -518,28 +531,57 @@ func (m *Model) chatSubmit() tea.Cmd {
 	if text == "" {
 		return m.chatQueueNext()
 	}
-	if m.chatBusy {
-		return m.chatQueueAdd(text)
+	// A message typed while a turn streams — or one typed over a queue a failed
+	// turn left behind — goes to the back of that queue: the queue is served in
+	// order, so a new message cannot jump ahead of what is already waiting. Idle
+	// with a parked queue, the head goes out now.
+	if m.chatBusy || len(m.chatQueue) > 0 {
+		if !m.chatQueueAdd(text) {
+			return nil // full: the text stays in the input, the status says why
+		}
+		if !m.chatBusy {
+			return m.chatQueueNext()
+		}
+		return nil
 	}
 	m.chatIn = nil
 	return m.chatSend(text)
 }
 
+// chatRoleError marks a transcript row that records a failed turn. It is shown
+// in the panel and saved with the thread, but never sent to a provider: the
+// model must not read its own outage back as conversation.
+const chatRoleError = "error"
+
 // chatQueueMax caps the waiting messages: enough for a thought-out follow-up,
 // few enough that a stuck Enter key cannot build a transcript of its own.
 const chatQueueMax = 8
 
-// chatQueueAdd parks a follow-up typed while the turn is streaming.
-func (m *Model) chatQueueAdd(text string) tea.Cmd {
+// chatQueueAdd parks a follow-up typed while the turn is streaming. False means
+// the queue is full and the text was left in the input.
+func (m *Model) chatQueueAdd(text string) bool {
 	if len(m.chatQueue) >= chatQueueMax {
 		m.msg = fmt.Sprintf(m.t("chat.queue_full"), chatQueueMax)
-		return nil
+		return false
 	}
 	m.chatQueue = append(m.chatQueue, text)
 	m.chatIn = nil
 	m.msg = fmt.Sprintf(m.t("chat.queued"), len(m.chatQueue))
 	m.rebuildChatRows()
-	return nil
+	return true
+}
+
+// dropChatQueue throws away the parked messages and says how many. It reports
+// whether there was anything to drop, so a key can fall through to its usual
+// meaning when the queue is empty.
+func (m *Model) dropChatQueue() bool {
+	if n := len(m.chatQueue); n > 0 {
+		m.chatQueue = nil
+		m.msg = fmt.Sprintf(m.t("chat.queue_dropped"), n)
+		m.rebuildChatRows()
+		return true
+	}
+	return false
 }
 
 // chatQueueNext sends the head of the queue when the conversation is idle. It
@@ -776,7 +818,15 @@ func (m *Model) trimChatHistory() []ai.Message {
 	const condenseLen = 512
 
 	budget := m.chatHistoryBudget()
-	hist := m.chatMsgs
+	// Rows the panel keeps but a provider must not see (a failed turn) are
+	// dropped before the budget is counted, so an outage never costs context.
+	hist := make([]ai.Message, 0, len(m.chatMsgs))
+	for _, msg := range m.chatMsgs {
+		if msg.Role == chatRoleError {
+			continue
+		}
+		hist = append(hist, msg)
+	}
 
 	var tally int
 	for _, msg := range hist {
@@ -1074,7 +1124,11 @@ func (m *Model) finalizeChatTools() tea.Cmd {
 	m.rebuildChatRows()
 
 	if m.chatToolRound > m.chatToolCap() {
-		m.chatErr = "tool loop exceeded max iterations"
+		// The loop ran out of rounds: that is a failed turn, so it goes into
+		// the transcript where the user can see which round stopped, instead
+		// of a status line the next send wipes.
+		m.chatMsgs = append(m.chatMsgs, ai.Message{Role: chatRoleError, Content: "tool loop exceeded max iterations"})
+		m.saveChatThread()
 		m.rebuildChatRows()
 		return nil
 	}
@@ -1334,6 +1388,11 @@ func (m *Model) rebuildChatRows() {
 		switch msg.Role {
 		case "user":
 			m.addUserRows(&rows, msg.Content, inner)
+		case chatRoleError:
+			for _, l := range wrapRunes("[error] "+msg.Content, inner) {
+				add("err", l)
+			}
+			add("hint", "")
 		case "tool":
 			m.addToolResultRow(&rows, add, msg, inner)
 		case "assistant":

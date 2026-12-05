@@ -928,6 +928,7 @@ func (m *Model) startDebugging() tea.Cmd {
 	bumpGen(&m.dapGen)
 	m.dapRunState = dapLaunch
 	m.dapBusy = true
+	m.dapErrText = "" // a new attempt retires the last failure's explanation
 	// Open the panel with the session, not only when the debuggee stops: F5 on
 	// a program with no breakpoint used to show nothing but a status line,
 	// which reads as "the debugger did not start".
@@ -949,6 +950,7 @@ func (m *Model) stopDebugging() tea.Cmd {
 	bumpGen(&m.dapGen)
 	m.dapRunState = dapIdle
 	m.dapBusy = false
+	m.dapErrText = "" // the user closed the book on the failed start
 	return m.dapRelease()
 }
 
