@@ -302,8 +302,8 @@ tree_width = 20
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 12 {
-		t.Errorf("wrote %d keys, want 12", n)
+	if n != 13 {
+		t.Errorf("wrote %d keys, want 13", n)
 	}
 
 	data, _ := os.ReadFile(path)
@@ -335,8 +335,8 @@ func TestWriteAIRetainsMissingKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 12 {
-		t.Errorf("wrote %d keys, want 12 (2 existing + 10 added)", n)
+	if n != 13 {
+		t.Errorf("wrote %d keys, want 13 (2 existing + 11 added)", n)
 	}
 	data, _ := os.ReadFile(path)
 	out := string(data)
@@ -393,6 +393,7 @@ temperature = 8
 num_ctx = 32768
 num_predict = 512
 tool_rounds = 3
+response_timeout = 90
 allow_run = never
 restrict_to_root = true
 `
@@ -411,6 +412,9 @@ restrict_to_root = true
 	}
 	if cfg.AI.ToolRounds != 3 {
 		t.Errorf("tool_rounds = %d, want 3", cfg.AI.ToolRounds)
+	}
+	if cfg.AI.ResponseTimeout != 90 {
+		t.Errorf("response_timeout = %d, want 90", cfg.AI.ResponseTimeout)
 	}
 	if cfg.AI.AllowRun != "never" {
 		t.Errorf("allow_run = %q, want never", cfg.AI.AllowRun)

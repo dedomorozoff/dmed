@@ -122,6 +122,10 @@ type Config struct {
 	// ModelsPath overrides the model-list path when it differs from
 	// APIPath + "/models" (Pollinations lists its text models at /models).
 	ModelsPath string
+	// ResponseTimeout bounds the wait for response headers on a chat request.
+	// Zero means DefaultResponseTimeout; the free public tiers routinely miss
+	// a 30s window on a tool round that re-sends the whole transcript.
+	ResponseTimeout time.Duration
 }
 
 // Stream timeouts are deliberately split: the header wait is bounded so a
@@ -133,15 +137,23 @@ const (
 	responseHdrTimout = 30 * time.Second
 )
 
+// DefaultResponseTimeout is the header wait a provider uses when the config
+// leaves it unset.
+const DefaultResponseTimeout = responseHdrTimout
+
 // newHTTPClient builds the shared client. No http.Client.Timeout is set,
-// because it would also abort an in-flight stream.
-func newHTTPClient() *http.Client {
+// because it would also abort an in-flight stream. headerTimeout bounds the
+// wait for response headers; <= 0 means the default.
+func newHTTPClient(headerTimeout time.Duration) *http.Client {
+	if headerTimeout <= 0 {
+		headerTimeout = responseHdrTimout
+	}
 	return &http.Client{
 		Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: connectTimeout}).DialContext,
 			TLSHandshakeTimeout:   connectTimeout,
-			ResponseHeaderTimeout: responseHdrTimout,
+			ResponseHeaderTimeout: headerTimeout,
 			ExpectContinueTimeout: time.Second,
 			IdleConnTimeout:       90 * time.Second,
 		},
@@ -200,7 +212,7 @@ func NewProvider(cfg Config) Provider {
 		cfg.URL = normalizeProviderURL(cfg.URL)
 	}
 
-	httpClient := newHTTPClient()
+	httpClient := newHTTPClient(cfg.ResponseTimeout)
 
 	switch cfg.Type {
 	case OpenAIProvider:

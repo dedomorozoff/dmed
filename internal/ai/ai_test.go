@@ -124,7 +124,7 @@ func TestDefaultURL(t *testing.T) {
 // http.Client.Timeout would abort a long generation mid-answer. The bound is
 // on connecting and on waiting for response headers instead.
 func TestClientHasNoOverallTimeout(t *testing.T) {
-	tr, ok := newHTTPClient().Transport.(*http.Transport)
+	tr, ok := newHTTPClient(0).Transport.(*http.Transport)
 	if !ok {
 		t.Fatal("client must use an explicit *http.Transport")
 	}
@@ -133,6 +133,11 @@ func TestClientHasNoOverallTimeout(t *testing.T) {
 	}
 	if tr.DialContext == nil {
 		t.Error("DialContext with a timeout must be set")
+	}
+	// A configured wait must win over the default.
+	tr, ok = newHTTPClient(5 * time.Second).Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout != 5*time.Second {
+		t.Fatalf("configured timeout = %v, want 5s", tr.ResponseHeaderTimeout)
 	}
 }
 
@@ -160,6 +165,65 @@ func TestChatStreamOpenAIContextCancel(t *testing.T) {
 	p := NewProvider(Config{Type: OpenAIProvider, URL: srv.URL, Model: "m"})
 	if err := p.ChatStream(ctx, Request{}, Handler{Delta: func(string) {}}); err == nil {
 		t.Fatal("want context error after cancel")
+	}
+}
+
+// TestChatStreamRetriesAHeaderTimeout pins the one retry a chat request gets
+// when the server never sent headers: the free public tiers miss the window on
+// a tool round that re-sends the transcript, and nothing has streamed yet, so
+// sending the same body again cannot duplicate output.
+func TestChatStreamRetriesAHeaderTimeout(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if atomic.AddInt32(&hits, 1) == 1 {
+			time.Sleep(300 * time.Millisecond) // no headers: the client gives up first
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	p := NewProvider(Config{
+		Type:            OpenAIProvider,
+		URL:             srv.URL,
+		Model:           "m",
+		ResponseTimeout: 80 * time.Millisecond,
+	})
+	var got strings.Builder
+	err := p.ChatStream(context.Background(), Request{}, Handler{Delta: func(s string) { got.WriteString(s) }})
+	if err != nil {
+		t.Fatalf("the retry should have answered: %v", err)
+	}
+	if got.String() != "ok" {
+		t.Fatalf("streamed %q, want ok", got.String())
+	}
+	if n := atomic.LoadInt32(&hits); n != 2 {
+		t.Fatalf("requests = %d, want exactly one retry", n)
+	}
+}
+
+// TestChatStreamDoesNotRetryACancelledRequest: Esc is a decision, not a
+// timeout to paper over.
+func TestChatStreamDoesNotRetryACancelledRequest(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer srv.Close()
+
+	p := NewProvider(Config{Type: OpenAIProvider, URL: srv.URL, Model: "m", ResponseTimeout: 40 * time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		cancel()
+	}()
+	if err := p.ChatStream(ctx, Request{}, Handler{Delta: func(string) {}}); err == nil {
+		t.Fatal("a cancelled request must fail")
+	}
+	if n := atomic.LoadInt32(&hits); n != 1 {
+		t.Fatalf("requests = %d, want no retry after cancel", n)
 	}
 }
 

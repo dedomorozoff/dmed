@@ -192,6 +192,10 @@ type AIConfig struct {
 	NumPredict int
 	// ToolRounds caps the chat tool-calling loop depth; 0 uses the built-in cap (6).
 	ToolRounds int
+	// ResponseTimeout is how long a chat request waits for the server's response
+	// headers, in seconds. 0 uses the built-in 30s. A slow free tier deserves a
+	// longer wait; a request that misses it is retried once automatically.
+	ResponseTimeout int
 	// AllowRun: "always" runs the model's commands, "never" blocks them, and
 	// "ask" pauses for explicit per-command confirmation.
 	AllowRun string
@@ -327,6 +331,7 @@ func Settings(cfg Config) []Setting {
 		{"ai", "num_ctx", strconv.Itoa(cfg.AI.NumCtx)},
 		{"ai", "num_predict", strconv.Itoa(cfg.AI.NumPredict)},
 		{"ai", "tool_rounds", strconv.Itoa(cfg.AI.ToolRounds)},
+		{"ai", "response_timeout", strconv.Itoa(cfg.AI.ResponseTimeout)},
 		{"ai", "allow_run", cfg.AI.AllowRun},
 		{"ai", "mcp_ask", strconv.FormatBool(cfg.AI.MCPAsk)},
 		{"ai", "ghost_auto", strconv.FormatBool(cfg.AI.GhostAuto)},
@@ -411,16 +416,17 @@ func Defaults() Config {
 			SkippedDirs:  []string{".git", "node_modules"},
 		},
 		AI: AIConfig{
-			Provider:    free.Name,
-			Model:       "",
-			OllamaURL:   free.BaseURL,
-			APIPath:     free.APIPath,
-			ModelsPath:  free.ModelsPath,
-			ContextMax:  6000,
-			Temperature: 0,
-			NumCtx:      0,
-			NumPredict:  0,
-			ToolRounds:  0,
+			Provider:        free.Name,
+			Model:           "",
+			OllamaURL:       free.BaseURL,
+			APIPath:         free.APIPath,
+			ModelsPath:      free.ModelsPath,
+			ContextMax:      6000,
+			Temperature:     0,
+			NumCtx:          0,
+			NumPredict:      0,
+			ToolRounds:      0,
+			ResponseTimeout: 30,
 			// Safe by default: the model may propose a shell command, but a
 			// human confirms each one. Set allow_run = always to opt out.
 			AllowRun: "ask",
@@ -541,6 +547,11 @@ func Load(projectRoot string) Config {
 			cfg.AI.ToolRounds = n
 		}
 	}
+	if v := os.Getenv("DMED_RESPONSE_TIMEOUT"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cfg.AI.ResponseTimeout = n
+		}
+	}
 	if v := os.Getenv("DMED_ALLOW_RUN"); v != "" {
 		if v == "always" || v == "never" || v == "ask" {
 			cfg.AI.AllowRun = v
@@ -658,6 +669,11 @@ func loadFile(path string, cfg *Config) {
 		if v, ok := s["tool_rounds"]; ok {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 {
 				cfg.AI.ToolRounds = n
+			}
+		}
+		if v, ok := s["response_timeout"]; ok {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				cfg.AI.ResponseTimeout = n
 			}
 		}
 		if v, ok := s["allow_run"]; ok {
@@ -968,6 +984,7 @@ func WriteAI(path string, ai AIConfig) (int, error) {
 		{"num_ctx", strconv.Itoa(ai.NumCtx)},
 		{"num_predict", strconv.Itoa(ai.NumPredict)},
 		{"tool_rounds", strconv.Itoa(ai.ToolRounds)},
+		{"response_timeout", strconv.Itoa(ai.ResponseTimeout)},
 		{"allow_run", ai.AllowRun},
 		{"api_path", ai.APIPath},
 		{"models_path", ai.ModelsPath},

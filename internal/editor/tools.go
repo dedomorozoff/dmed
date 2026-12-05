@@ -58,6 +58,9 @@ func (m *Model) aiProvider(model string) ai.Provider {
 			APIPath:    p.APIPath,
 			ModelsPath: p.ModelsPath,
 			Model:      model,
+			// The keyless tier is the slowest server in the room; the wait
+			// the user configured applies here too.
+			ResponseTimeout: m.aiResponseTimeout(),
 		})
 		return m.ai
 	}
@@ -69,20 +72,31 @@ func (m *Model) aiProvider(model string) ai.Provider {
 	key := strings.Join([]string{
 		string(kind), m.cfg.AI.OllamaURL, model, m.cfg.AI.APIKey,
 		m.cfg.AI.APIPath, m.cfg.AI.ModelsPath, fmt.Sprint(m.aiFallback),
+		fmt.Sprint(m.cfg.AI.ResponseTimeout),
 	}, "\x00")
 	if m.ai != nil && m.aiKey == key {
 		return m.ai
 	}
 	m.ai = ai.NewProvider(ai.Config{
-		Type:       kind,
-		URL:        m.cfg.AI.OllamaURL,
-		Model:      model,
-		APIKey:     m.cfg.AI.APIKey,
-		APIPath:    m.cfg.AI.APIPath,
-		ModelsPath: m.cfg.AI.ModelsPath,
+		Type:            kind,
+		URL:             m.cfg.AI.OllamaURL,
+		Model:           model,
+		APIKey:          m.cfg.AI.APIKey,
+		APIPath:         m.cfg.AI.APIPath,
+		ModelsPath:      m.cfg.AI.ModelsPath,
+		ResponseTimeout: m.aiResponseTimeout(),
 	})
 	m.aiKey = key
 	return m.ai
+}
+
+// aiResponseTimeout turns the configured seconds into the wait for response
+// headers, letting the provider apply its default when nothing is set.
+func (m *Model) aiResponseTimeout() time.Duration {
+	if s := m.cfg.AI.ResponseTimeout; s > 0 {
+		return time.Duration(s) * time.Second
+	}
+	return 0
 }
 
 // tryFreeFallback switches the session to a keyless public provider when the

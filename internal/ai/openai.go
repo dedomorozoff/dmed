@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // openAIProvider talks to an OpenAI-compatible API (POST <apiPath>/chat/completions,
@@ -165,6 +168,53 @@ func (p *openAIProvider) setAuth(r *http.Request) {
 	r.Header.Set("Authorization", "Bearer "+guestBearer)
 }
 
+// streamRetryDelay is the pause before the single automatic retry of a chat
+// request whose headers never arrived.
+const streamRetryDelay = 2 * time.Second
+
+// postStream sends the chat request and retries once when the server let the
+// header wait expire. Nothing has streamed at that point — no delta can have
+// been delivered — so sending again is safe, and the keyless public tiers are
+// slow enough to miss the window on a tool round that re-sends the whole
+// transcript. A request the user cancelled (Esc) is never retried.
+func (p *openAIProvider) postStream(ctx context.Context, payload []byte) (*http.Response, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(streamRetryDelay):
+			}
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url+p.apiPath+"/chat/completions", bytes.NewReader(payload))
+		if err != nil {
+			return nil, err
+		}
+		r.Header.Set("Content-Type", "application/json")
+		p.setAuth(r)
+		resp, err := p.http.Do(r)
+		if err == nil {
+			return resp, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || !headerTimeout(err) {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+// headerTimeout reports whether the transport gave up waiting for the response
+// headers, which is the one failure where a retry cannot duplicate output.
+func headerTimeout(err error) bool {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	return strings.Contains(err.Error(), "timeout awaiting response headers")
+}
+
 func (p *openAIProvider) ChatStream(ctx context.Context, req Request, h Handler) error {
 	body := map[string]any{
 		"model":    p.model,
@@ -190,18 +240,12 @@ func (p *openAIProvider) ChatStream(ctx context.Context, req Request, h Handler)
 	if err != nil {
 		return err
 	}
-	g := gateFor(p.host)
-	if err := acquireGate(ctx, g); err != nil {
+	gate := gateFor(p.host)
+	if err := acquireGate(ctx, gate); err != nil {
 		return err
 	}
-	defer func() { <-g }()
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url+p.apiPath+"/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	r.Header.Set("Content-Type", "application/json")
-	p.setAuth(r)
-	resp, err := p.http.Do(r)
+	defer func() { <-gate }()
+	resp, err := p.postStream(ctx, payload)
 	if err != nil {
 		return err
 	}

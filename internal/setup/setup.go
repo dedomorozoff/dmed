@@ -103,6 +103,9 @@ func Run() error {
 		ContextMax: cfg.AI.ContextMax,
 		APIPath:    p.APIPath,
 		ModelsPath: p.ModelsPath,
+		// Carried through, not reset: the CLI wizard configures a provider, it
+		// is not the place to change how long the chat waits for headers.
+		ResponseTimeout: cfg.AI.ResponseTimeout,
 	}); err != nil {
 		return err
 	}
