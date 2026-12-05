@@ -102,7 +102,15 @@ func (m *Model) ensureAgent() tea.Cmd {
 		n = 4
 	}
 	for range n {
-		go debug.CapturePanicReport(m.agentWorker)
+		// Each worker owns a snapshot of the model. `Update` has a value
+		// receiver, so the UI thread replaces the model value on every message;
+		// a goroutine reading the live one races with that assignment (the race
+		// detector flags it in the chat tests, which is the same shape the TUI
+		// has). The copy is taken here, before the goroutine starts, so the
+		// snapshot is safe; everything shared - the queue, the runner, the
+		// context - is either thread-safe or read-only.
+		w := *m
+		go debug.CapturePanicReport(w.agentWorker)
 	}
 
 	return waitForAgentRefresh(m.agentCh)

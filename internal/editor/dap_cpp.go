@@ -134,7 +134,14 @@ func isGDBAdapter(path string) bool {
 // a C/C++ file that still resolves to it means [debug] was pinned by hand (or
 // auto_detect is off), and the session would fail deep inside dlv.
 func isDlvAdapter(path string) bool {
-	switch strings.ToLower(filepath.Base(path)) {
+	// Split on both separators: filepath.Base follows the host OS, so on Linux
+	// it keeps "C:\\tools\\dlv.exe" whole, and a [debug] section copied from a
+	// Windows machine would slip past the refusal and fail inside dlv instead
+	// of naming the config keys to change.
+	if i := strings.LastIndexAny(path, `\/`); i >= 0 {
+		path = path[i+1:]
+	}
+	switch strings.ToLower(path) {
 	case "dlv", "dlv.exe":
 		return true
 	}
