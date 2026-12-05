@@ -27,6 +27,7 @@ type commandItem struct {
 
 func (m *Model) getPaletteCommands() []commandItem {
 	cmds := []commandItem{
+		{id: "symbols", title: "cmd.symbols_t", desc: "cmd.symbols_d", action: func(m *Model) tea.Cmd { return m.openWorkspaceSymbols() }},
 		{id: "save", title: "cmd.save_t", desc: "cmd.save_d", action: func(m *Model) tea.Cmd { m.saveActive(); return nil }},
 		{id: "save_as", title: "cmd.save_as_t", desc: "cmd.save_as_d", action: func(m *Model) tea.Cmd { m.startSavePrompt(); return nil }},
 		{id: "close_tab", title: "cmd.close_tab_t", desc: "cmd.close_tab_d", action: func(m *Model) tea.Cmd { return m.closeTab() }},
@@ -44,9 +45,25 @@ func (m *Model) getPaletteCommands() []commandItem {
 		{id: "lsp_rename", title: "cmd.lsp_rename_t", desc: "cmd.lsp_rename_d", action: func(m *Model) tea.Cmd { m.startLspRename(); return nil }},
 		{id: "lsp_actions", title: "cmd.lsp_actions_t", desc: "cmd.lsp_actions_d", action: func(m *Model) tea.Cmd { return m.startLspActions() }},
 		{id: "lsp_format", title: "cmd.lsp_format_t", desc: "cmd.lsp_format_d", action: func(m *Model) tea.Cmd { return m.lspFormatCmd() }}, // Ctrl+Alt+L (and the legacy Ctrl+Alt+F)
+		{id: "lsp_add", title: "cmd.lsp_add_t", desc: "cmd.lsp_add_d", action: func(m *Model) tea.Cmd { m.startLspAddPrompt(); return nil }},
+		{id: "lsp_install", title: "cmd.lsp_install_t", desc: "cmd.lsp_install_d", action: func(m *Model) tea.Cmd { return m.openLspInstall() }},
 		{id: "replace", title: "cmd.replace_t", desc: "cmd.replace_d", action: func(m *Model) tea.Cmd { m.startReplace(); return nil }},
 		{id: "goto_line", title: "cmd.goto_line_t", desc: "cmd.goto_line_d", action: func(m *Model) tea.Cmd { m.startGotoPrompt(); return nil }},
 		{id: "word_wrap", title: "cmd.word_wrap_t", desc: "cmd.word_wrap_d", action: func(m *Model) tea.Cmd { m.toggleWordWrap(); return nil }},
+		{id: "sticky", title: "cmd.sticky_t", desc: "cmd.sticky_d", action: func(m *Model) tea.Cmd { m.toggleSticky(); return nil }},
+		{id: "run_task", title: "cmd.run_t", desc: "cmd.run_d", action: func(m *Model) tea.Cmd { m.openRunPalette(); return nil }},
+		{id: "run_stop", title: "cmd.run_stop_t", desc: "cmd.run_stop_d", action: func(m *Model) tea.Cmd { m.stopRun(); return nil }},
+		{id: "run_close", title: "cmd.run_close_t", desc: "cmd.run_close_d", action: func(m *Model) tea.Cmd { m.closeRun(); return nil }},
+		{id: "run_open_loc", title: "cmd.run_loc_t", desc: "cmd.run_loc_d", action: func(m *Model) tea.Cmd { m.openRunLocation(); return nil }},
+		{id: "term_open_loc", title: "cmd.term_loc_t", desc: "cmd.term_loc_d", action: func(m *Model) tea.Cmd { m.openTerminalLocationAtCursor(); return nil }},
+		{id: "problems", title: "cmd.problems_t", desc: "cmd.problems_d", action: func(m *Model) tea.Cmd {
+			if m.problemsOpen {
+				m.closeProblems()
+			} else {
+				m.openProblems()
+			}
+			return nil
+		}},
 		{id: "undo", title: "cmd.undo_t", desc: "cmd.undo_d", action: func(m *Model) tea.Cmd { m.cur().buf.Undo(); return nil }},
 		{id: "redo", title: "cmd.redo_t", desc: "cmd.redo_d", action: func(m *Model) tea.Cmd { m.cur().buf.Redo(); return nil }},
 		{id: "uppercase", title: "cmd.uppercase_t", desc: "cmd.uppercase_d", action: func(m *Model) tea.Cmd { m.uppercaseActive(); return nil }},
@@ -130,6 +147,8 @@ func (m *Model) getPaletteCommands() []commandItem {
 		{id: "agent_new", title: "cmd.agent_new_t", desc: "cmd.agent_new_d", action: func(m *Model) tea.Cmd { return m.startAgentTaskPrompt() }},
 		{id: "agent_undo", title: "cmd.agent_undo_t", desc: "cmd.agent_undo_d", action: func(m *Model) tea.Cmd { m.undoLastAgentApply(); return nil }},
 		{id: "version", kind: "version", title: "Version", desc: "Show dmed version", action: func(m *Model) tea.Cmd { m.msg = "dmed " + m.Version; return nil }},
+		{id: "update_check", title: "cmd.update_check_t", desc: "cmd.update_check_d", action: func(m *Model) tea.Cmd { return m.checkUpdateNow() }},
+		{id: "update_apply", title: "cmd.update_apply_t", desc: "cmd.update_apply_d", action: func(m *Model) tea.Cmd { return m.applyUpdate() }},
 		{id: "settings", title: "cmd.settings_t", desc: "cmd.settings_d", action: func(m *Model) tea.Cmd { m.openConfigFile(); return nil }},
 		{id: "search_everywhere", title: "cmd.search_everywhere_t", desc: "cmd.search_everywhere_d", action: func(m *Model) tea.Cmd { m.startSearchEverywhere(); return nil }},
 		{id: "help", title: "cmd.help_t", desc: "cmd.help_d", action: func(m *Model) tea.Cmd { m.helpOpen = true; m.helpScroll = 0; return nil }},
@@ -166,6 +185,9 @@ func (m Model) cmdDesc(c commandItem) string {
 // the "search everywhere" mode the project files and the settings too.
 func (m *Model) paletteItems() []commandItem {
 	items := m.getPaletteCommands()
+	// The run tasks are offered in both modes: they are commands the user
+	// writes in a config file, not project files to open.
+	items = append(items, m.paletteRunItems()...)
 	if !m.paletteAll {
 		return items
 	}
@@ -226,24 +248,33 @@ func (m *Model) filterPalette() []commandItem {
 	}
 	q := string(m.paletteQ)
 	type hit struct {
-		item  commandItem
-		score int
+		item    commandItem
+		score   int
+		inTitle bool
 	}
 	hits := make([]hit, 0, len(all))
 	for _, c := range all {
 		best := -1
+		inTitle := false
 		// The title matters most: users name the command, not its tooltip.
 		if sc := fuzzyScore(q, m.cmdTitle(c)); sc >= 0 {
 			best = sc
+			inTitle = true
 		}
 		if sc := fuzzyScore(q, m.cmdDesc(c)); sc > best {
 			best = sc
 		}
 		if best >= 0 {
-			hits = append(hits, hit{c, best})
+			hits = append(hits, hit{c, best, inTitle})
 		}
 	}
+	// A title hit always outranks a description hit: a long tooltip is easy
+	// to match as a subsequence, and without this rule typing a command's
+	// name loses to a line of prose that happens to contain the letters.
 	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].inTitle != hits[j].inTitle {
+			return hits[i].inTitle
+		}
 		if hits[i].score != hits[j].score {
 			return hits[i].score > hits[j].score
 		}

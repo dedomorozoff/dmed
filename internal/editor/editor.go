@@ -3,6 +3,7 @@ package editor
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,10 +27,12 @@ import (
 	"dmed/internal/mcp"
 	"dmed/internal/plugin"
 	"dmed/internal/ptyterm"
+	"dmed/internal/run"
 	"dmed/internal/session"
 	"dmed/internal/sqlitedb"
 	"dmed/internal/syntax"
 	"dmed/internal/todo"
+	"dmed/internal/update"
 	"dmed/internal/vcs"
 	"dmed/internal/watcher"
 	"dmed/internal/websearch"
@@ -67,6 +70,7 @@ type tab struct {
 	wrapTabW      int
 	wrapText      string
 	foldCached    []foldRange // indentation fold blocks, cached like wrapSegs
+	foldParents   map[int]int // block start -> enclosing block start (-1 at top level)
 	foldText      string
 	foldTabW      int
 	folds         map[int]bool // folded block start lines; nil = nothing folded
@@ -327,10 +331,16 @@ type Model struct {
 	panes      []pane
 	layout     splitLayout
 	activePane int
-	width      int
-	height     int
-	msg        string
-	Version    string
+	// sticky pins the enclosing block headers above the viewport while the
+	// pane is scrolled into a block. It is a view preference ([editor]
+	// sticky_scroll), initialised from the config and toggled at runtime;
+	// stickyTouched keeps a hot reload from undoing that toggle.
+	sticky        bool
+	stickyTouched bool
+	width         int
+	height        int
+	msg           string
+	Version       string
 
 	// imgPending keeps the animation-tick chain single: every message asks for
 	// a tick and without it each of them would start another chain.
@@ -450,6 +460,20 @@ type Model struct {
 	lspActionsOff  int
 	lspActions     []lsp.CodeAction
 
+	// LSP add prompt (Command palette "LSP: Add Language Server...").
+	lspAddOpen bool
+	lspAddStep int // 0 = language / extension, 1 = server command
+	lspAddLang string
+	lspAddIn   []rune
+
+	// LSP auto-install
+	lspInstallConfirm  bool
+	lspInstallBin      string
+	lspInstallCmd      string
+	lspInstallPickOpen bool
+	lspInstallPickSel  int
+	lspInstallPickOff  int
+
 	// M10: diagnostics navigation, hover popup, references and outline.
 	// diagsCursor tracks the F8 walk through the active tab's diagnostics;
 	// hover renders as a bottom overlay like the rename input; references and
@@ -566,6 +590,39 @@ type Model struct {
 	termCh       chan terminalOutputMsg
 	termExitCh   chan terminalExitMsg
 	termGen      int
+
+	// Run dock (M15): the human's [run] task, its streamed output and the
+	// keys that drive it. The session outlives a closed panel; the panel is
+	// where its result is reported, so closing while running is refused.
+	runOpen  bool
+	runFocus bool
+	runSess  *run.Session
+	runSnap  run.Snapshot
+	runGen   int
+	runOff   int // lines scrolled back from the tail; 0 follows the output
+	runSel   int // cursor line in the ring; -1 is "no cursor yet"
+	// runLocCache answers "is the path on this row a file of the project?"
+	// once per distinct row text — the panel repaints on every keystroke.
+	runLocCache map[string]locHit
+
+	// Problems panel: LSP diagnostics of every open tab plus the locations of
+	// the last failed task, in one sorted, filterable list.
+	problemsOpen  bool
+	problemsInput bool
+	problemsSel   int
+	problemsOff   int
+	problemsQ     []rune
+
+	// Workspace symbol picker (Ctrl+Alt+T): one prompt over the language
+	// server's project index. Replies carry a generation, so a slow server
+	// cannot repopulate a list the query has moved past.
+	wsOpen    bool
+	wsLoading bool
+	wsGen     int
+	wsQ       []rune
+	wsSyms    []lsp.WorkspaceSymbol
+	wsSel     int
+	wsOff     int
 
 	// DAP debug panel (Delve) — the backend is a DAP client or the DBGp
 	// Xdebug client, either of which serves the same panel interface.
@@ -749,6 +806,18 @@ type Model struct {
 	mcpFP    string
 	mcpSpawn func(cmdline, dir string) (*mcp.Client, error)
 
+	// Auto-update: the check runs once at startup in the background and the
+	// result arrives through updateCh. updateGen stamps it the same way every
+	// other async subsystem is stamped, so a superseded check is dropped.
+	// updateHTTPClient is the client the check and the apply use; a unit test
+	// injects a test server over it so no check ever reaches the network.
+	updateCh         chan tea.Msg
+	updateGen        int
+	updateChecking   bool
+	updateAvailable  *update.Release
+	updateErr        string
+	updateHTTPClient *http.Client
+
 	// The question currently on screen and the answer being typed into it.
 	// askSel indexes into askReq.Choices (-1 while there are none).
 	askReq *ask.Request
@@ -912,8 +981,11 @@ func New(paths ...string) Model {
 		diffCh:                make(chan tea.Msg, 8),
 		chatThreadPos:         -1,
 		chatPromptIdx:         -1,
+		runSel:                -1,
 		todo:                  todo.New(),
 		asks:                  ask.NewQueue(),
+		updateCh:              make(chan tea.Msg, 8),
+		updateGen:             1,
 	}
 	if w, err := watcher.New(func(p string) {
 		select {
@@ -961,8 +1033,13 @@ func New(paths ...string) Model {
 		m.tabs = append(m.tabs, tab{buf: buffer.New()})
 	}
 	m.cfg = config.Load(m.root)
+	m.sticky = m.cfg.Editor.StickyScroll
 	m.keys = ResolveKeys(m.cfg)
 	m.mcpFP = m.mcpFingerprint()
+	// An update check fires once at startup when the user has not disabled it.
+	// It runs in the background and the answer arrives through updateCh, so
+	// the first frame is not spent on a network round trip.
+	m.maybeCheckUpdate()
 	// Create the AI provider up front so chat, inline, and ghost all work even
 	// before the chat panel is first opened (previously ghost silently no-opped
 	// until toggleChat ran).
@@ -1277,7 +1354,7 @@ func waitForPlugin(ch <-chan tea.Msg) tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(waitForFileEvent(m.fileEvents), waitForTermOutput(m.termCh), waitForChatOutput(m.chatCh, m.chatGen), waitForInlineOutput(m.aiInlineCh), waitForFixOutput(m.aiFixCh), waitForLSPDiag(m.diagCh), waitForDAPEvent(m.dapCh), waitForSyntax(m.syntaxCh), waitForDiff(m.diffCh), waitForPlugin(m.pluginCh), m.mcpCmd(m.mcpGen))
+	return tea.Batch(waitForFileEvent(m.fileEvents), waitForTermOutput(m.termCh), waitForChatOutput(m.chatCh, m.chatGen), waitForInlineOutput(m.aiInlineCh), waitForFixOutput(m.aiFixCh), waitForLSPDiag(m.diagCh), waitForDAPEvent(m.dapCh), waitForSyntax(m.syntaxCh), waitForDiff(m.diffCh), waitForPlugin(m.pluginCh), m.mcpCmd(m.mcpGen), waitForUpdate(m.updateCh))
 }
 
 // Update handles a message and keeps the background highlighting in step
@@ -1339,6 +1416,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Hot-reload config when .dmed.conf changes
 		if strings.HasSuffix(path, ".dmed.conf") {
 			m.cfg = config.Load(m.root)
+			if !m.stickyTouched {
+				m.sticky = m.cfg.Editor.StickyScroll
+			}
 			m.keys = ResolveKeys(m.cfg)
 			m.tr = i18n.New(i18n.Resolve(m.cfg.UI.Lang))
 			// A new highlighter is built from the style and the [theme] rules. The
@@ -1498,6 +1578,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil && !strings.Contains(strings.ToLower(msg.err.Error()), "killed") {
 			m.msg = m.t("term.error", msg.err.Error())
 		}
+	case runUpdateMsg:
+		return m, m.handleRunUpdate(msg)
+	case wsDebounceMsg:
+		return m, m.handleWsDebounce(msg)
+	case wsResultMsg:
+		return m, m.handleWorkspaceResult(msg)
 	case projSearchMsg:
 		m.handleProjSearchMessage(msg)
 		return m, waitForProjSearch(m.projSearchCh)
@@ -1725,6 +1811,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleAgentUndoMsg(msg)
 	case lspFormatMsg:
 		m.handleLspFormatMsg(msg)
+	case lspInstallResultMsg:
+		m.handleLspInstallResult(msg)
 	case pluginStoreMsg:
 		m.storeLoading = false
 		if msg.err != nil {
@@ -1822,6 +1910,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.applyDapBPSyncs([]dapBPSyncMsg{msg})
+	case updateCheckMsg:
+		// A reply from a superseded check (the user asked again while one was
+		// in flight) is dropped: the newest generation is the only one that
+		// may write the model.
+		m.applyUpdateCheck(msg)
+		if msg.downloaded {
+			m.relaunchUpdate()
+			return m, nil
+		}
 	}
 	m.clampScroll()
 	// The animation chain asks once per message: something may have brought a
@@ -1860,35 +1957,13 @@ func (m *Model) clampScroll() {
 	if p.wordWrap {
 		expCol := visCol(t.buf.LineAt(cur), t.buf.Col(), tabW)
 		row := dispCursorRow(d, cur, expCol)
-		if row < p.offsetY {
-			p.offsetY = row
-		}
-		if row >= p.offsetY+h {
-			p.offsetY = row - h + 1
-		}
-		if maxOff := len(d) - h; p.offsetY > maxOff {
-			p.offsetY = maxOff
-		}
-		if p.offsetY < 0 {
-			p.offsetY = 0
-		}
+		m.clampPaneOffset(m.activePane, p, d, row)
 		p.offsetX = 0
 		return
 	}
 	if h > 0 && len(d) > 0 {
 		row := dispCursorRow(d, cur, 0)
-		if row < p.offsetY {
-			p.offsetY = row
-		}
-		if row >= p.offsetY+h {
-			p.offsetY = row - h + 1
-		}
-		if maxOff := len(d) - h; p.offsetY > maxOff {
-			p.offsetY = maxOff
-		}
-		if p.offsetY < 0 {
-			p.offsetY = 0
-		}
+		m.clampPaneOffset(m.activePane, p, d, row)
 	}
 	w := m.paneContentWidth(m.activePane)
 	if w <= 0 {
@@ -1901,6 +1976,64 @@ func (m *Model) clampScroll() {
 	if x >= p.offsetX+w {
 		p.offsetX = x - w + 1
 	}
+}
+
+// clampPaneOffset scrolls the pane just enough to keep row visible, taking the
+// sticky context rows out of the available height. The loop runs to a fixed
+// point: moving the offset can reveal a header, which costs a row, which may
+// push the cursor one row further down. Pin count is capped at two, so a
+// couple of passes settle it.
+func (m *Model) clampPaneOffset(paneIdx int, p *pane, d []dispRow, row int) {
+	// The height the pane actually paints, not the caller's idea of it: a pane
+	// in a split gives one row to its status line, and the clamp has to agree
+	// with renderPaneRows or the caret can land on a row nobody draws.
+	visible := m.paneContentHeight(paneIdx)
+	for pass := 0; pass < 3; pass++ {
+		eff := visible - len(m.stickyLines(paneIdx, d, visible))
+		if eff < 1 {
+			eff = 1
+		}
+		if row < p.offsetY {
+			p.offsetY = row
+		}
+		if row >= p.offsetY+eff {
+			p.offsetY = row - eff + 1
+		}
+		if maxOff := len(d) - eff; p.offsetY > maxOff {
+			p.offsetY = maxOff
+		}
+		if p.offsetY < 0 {
+			p.offsetY = 0
+		}
+	}
+}
+
+// maxScrollOffset is the last offset a pane may scroll to: the final display
+// row has to end up above the bottom edge, and the sticky rows take their share
+// of that edge. The wheel needs the bound without moving the cursor, which is
+// what clampScroll does.
+func (m Model) maxScrollOffset(paneIdx int, disp []dispRow) int {
+	h := m.paneContentHeight(paneIdx)
+	// Reach a fixed point: the candidate offset decides which headers are
+	// pinned, and those rows decide how far the last line may sit from the
+	// bottom. Pin count is capped at two, so this settles in a couple of
+	// passes; the bound is never allowed to decrease, which keeps it monotone.
+	off := max(0, len(disp)-h)
+	for pass := 0; pass < 3; pass++ {
+		visible := h - len(m.stickyLinesAt(paneIdx, disp, h, off))
+		if visible < 1 {
+			visible = 1
+		}
+		next := len(disp) - visible
+		if next < 0 {
+			next = 0
+		}
+		if next <= off {
+			break
+		}
+		off = next
+	}
+	return off
 }
 
 // toggleComment comments or uncomments the current line(s) using the comment
@@ -1996,6 +2129,7 @@ func (m *Model) openPalette(all bool) {
 	m.agentFocus = false
 	m.gitFocus = false
 	m.treeFocus = false
+	m.runFocus = false
 }
 
 // setLang switches the interface language, rebuilding the translator and
@@ -2100,6 +2234,7 @@ func (m *Model) dragColumnTo(ln, rawCol int) {
 	m.gitDiffFocused = false
 	m.chatFocus = false
 	m.termFocus = false
+	m.runFocus = false
 	m.cur().buf.GrowColumnTo(ln, rawCol)
 }
 

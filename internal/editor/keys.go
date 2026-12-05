@@ -286,6 +286,12 @@ const (
 	actLspReferences keyAct = "lsp.references"
 	actLspRename     keyAct = "lsp.rename"
 
+	// run dock
+	actRunOpen     keyAct = "run.open"
+	actRunStopTask keyAct = "run.stop-task"
+	actProblems    keyAct = "problems.show"
+	actWsSymbols   keyAct = "symbols.open"
+
 	// merge
 	actMergeBoth   keyAct = "merge.both"
 	actMergeOurs   keyAct = "merge.ours"
@@ -351,6 +357,7 @@ const (
 	actViewTerminal keyAct = "view.terminal"
 	actViewTree     keyAct = "view.tree"
 	actViewWordWrap keyAct = "view.word-wrap"
+	actViewSticky   keyAct = "view.sticky"
 )
 
 // globalBindings answer regardless of which pane or overlay has focus: the
@@ -403,6 +410,25 @@ var globalBindings = map[string]bindingDef{
 	"ctrl+t": {actFileOpenPrompt, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.startPrompt()
 		return nil, true
+	}, 0},
+	"ctrl+alt+b": {actRunOpen, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.runChord()
+		return nil, true
+	}, 0},
+	"ctrl+alt+s": {actRunStopTask, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.stopRun()
+		return nil, true
+	}, 0},
+	"ctrl+alt+e": {actProblems, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		if m.problemsOpen {
+			m.closeProblems()
+		} else {
+			m.openProblems()
+		}
+		return nil, true
+	}, 0},
+	"ctrl+alt+t": {actWsSymbols, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		return m.openWorkspaceSymbols(), true
 	}, 0},
 	"alt+t": {actViewTerminal, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.toggleTerminal(), true
@@ -618,6 +644,10 @@ var editorBindings = map[string]bindingDef{
 	}, 0},
 	"alt+z": {actViewWordWrap, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.toggleWordWrap()
+		return nil, true
+	}, 0},
+	"alt+v": {actViewSticky, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.toggleSticky()
 		return nil, true
 	}, 0},
 	"alt+b": {actGitBlame, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -1241,6 +1271,15 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.lspRenameOpen {
 		return m.handleLspRename(s, msg), true
 	}
+	if m.lspAddOpen {
+		return m.handleLspAddPrompt(s, msg), true
+	}
+	if m.lspInstallConfirm {
+		return m.handleLspInstallConfirm(s), true
+	}
+	if m.lspInstallPickOpen {
+		return m.handleLspInstallPick(s), true
+	}
 	if m.lspActionsOpen {
 		return m.handleLspActions(s, msg), true
 	}
@@ -1305,6 +1344,19 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			m.cancelFixRequest()
 		}
 		return nil, true
+	}
+	// The problems panel sits above the run dock: both are bottom docks, and
+	// the one opened deliberately takes the keyboard first.
+	if m.wsOpen {
+		return m.handleWorkspaceSymbols(s, msg), true
+	}
+	if m.problemsOpen {
+		return m.handleProblems(s, msg), true
+	}
+	// The run dock is the last pane claim: every modal above wins, and an
+	// unfocused dock leaves the key to the editor.
+	if m.runOpen && m.runFocus {
+		return m.handleRun(s, msg), true
 	}
 	return nil, false
 }

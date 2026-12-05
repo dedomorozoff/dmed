@@ -64,6 +64,12 @@ func (m Model) complStartRow() int {
 	_, sy := m.cursorScreenPos()
 	return sy + 1
 }
+
+// runStartRow is the divider row above the run dock. The dock sits below the
+// terminal panel, so the terminal's hit tests keep their rows when both are
+// open.
+func (m Model) runStartRow() int { return m.termStartRow() + m.termExtraRows() }
+
 func (m Model) termStartRow() int { return m.storeStartRow() + m.pluginStoreExtraRows() } // leading divider
 
 // doubleClickInterval is the window within which two clicks on the same spot
@@ -128,6 +134,13 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 	termArea := m.termOpen && y >= m.termStartRow()+1 && y < m.termStartRow()+m.termExtraRows()
 	chatArea := m.chatOpen && x >= m.width-m.rightRailWidth()
 	if termArea && !chatArea {
+		// Ctrl+Click is the editor's, not the shell's: a terminal prints
+		// `path:line` and the reader wants the file. A full-screen program
+		// that asked for the mouse keeps its clicks.
+		if left && msg.Mod&tea.ModCtrl != 0 && !m.termAppOwnsMouse() {
+			m.openTerminalLocationAt(y - m.termStartRow() - 1)
+			return nil
+		}
 		if msg.Mod&tea.ModShift != 0 && left {
 			m.startTermSelection(y-m.termStartRow()-1, x)
 			m.dragTerm = true
@@ -145,6 +158,22 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 				button = 2
 			}
 			m.forwardTerminalMouse(button, x, y-m.termStartRow()-1)
+		}
+		return nil
+	}
+	// The run dock, right above the status bar. A click focuses it so the
+	// keys reach the panel; the task itself keeps running either way.
+	if m.runOpen && y >= m.runStartRow()+1 && y < m.runStartRow()+1+m.runPanelHeight() && !chatArea {
+		m.runFocus = true
+		m.termFocus = false
+		m.chatFocus = false
+		m.msg = ""
+		if left {
+			// The clicked row becomes the cursor: the line Enter would open
+			// must be the line under the pointer.
+			if idx, ok := m.runRowAt(y); ok {
+				m.runSelect(idx)
+			}
 		}
 		return nil
 	}
@@ -174,6 +203,7 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		}
 		m.chatFocus = true
 		m.termFocus = false
+		m.runFocus = false
 		m.gitFocus = false
 		if m.termOpen {
 			m.msg = m.t("term.unfocused")
@@ -547,6 +577,7 @@ func (m *Model) clickBuffer(x, y int, btn tea.MouseButton, mod tea.KeyMod) tea.C
 	m.gitDiffFocused = false
 	m.chatFocus = false
 	m.termFocus = false
+	m.runFocus = false
 	if m.termOpen {
 		m.msg = m.t("term.unfocused")
 	}
@@ -570,7 +601,22 @@ func (m Model) clickPosToLineCol(paneIdx, editorRow, x int) (int, int, dispRow) 
 	if len(disp) == 0 {
 		return 0, 0, dispRow{}
 	}
-	di := editorRow + p.offsetY
+	// A click on a pinned header resolves to that header's line: the row is not
+	// a window onto anything else, and clicking it is the natural way to jump
+	// to the declaration it names.
+	pins := m.stickyLines(paneIdx, disp, m.paneContentHeight(paneIdx))
+	if editorRow >= 0 && editorRow < len(pins) {
+		clickX := x - leftW - gw + p.offsetX
+		if p.wordWrap {
+			clickX = x - leftW - gw
+		}
+		if clickX < 0 {
+			clickX = 0
+		}
+		ln, col := clampLineCol(t, pins[editorRow], clickX, tabW)
+		return ln, col, dispRow{ln: ln}
+	}
+	di := editorRow - len(pins) + p.offsetY
 	if di >= len(disp) {
 		di = len(disp) - 1
 	}
@@ -660,6 +706,10 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 		}
 		m.chatScroll -= dir * step
 		m.clampChatScroll()
+		return nil
+	}
+	if m.runOpen && y >= m.runStartRow()+1 && y < m.runStartRow()+1+m.runPanelHeight() {
+		m.runScroll(-dir * 3)
 		return nil
 	}
 	if m.termOpen && y >= m.termStartRow()+1 && y < m.termStartRow()+m.termExtraRows() {
@@ -790,18 +840,13 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 
 	// Buffer scroll.
 	p := m.curPane()
-	maxOff := len(m.dispRows(m.activePane, m.paneContentWidth(m.activePane))) - m.paneContentHeight(m.activePane)
-	if maxOff < 0 {
-		maxOff = 0
+	disp := m.dispRows(m.activePane, m.paneContentWidth(m.activePane))
+	p.offsetY += dir
+	if p.offsetY < 0 {
+		p.offsetY = 0
 	}
-	if dir < 0 {
-		if p.offsetY > 0 {
-			p.offsetY--
-		}
-	} else {
-		if p.offsetY < maxOff {
-			p.offsetY++
-		}
+	if maxOff := m.maxScrollOffset(m.activePane, disp); p.offsetY > maxOff {
+		p.offsetY = maxOff
 	}
 	return nil
 }

@@ -256,6 +256,24 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "lsp-rename.run", chords: []string{"enter"}},
 		{act: "lsp-rename.erase", chords: []string{"backspace"}, flags: protected},
 	},
+	// lsp-add
+	"lsp-add": {
+		{act: "lsp-add.close", chords: []string{"esc", "ctrl+c"}, flags: protected},
+		{act: "lsp-add.run", chords: []string{"enter"}},
+		{act: "lsp-add.erase", chords: []string{"backspace"}, flags: protected},
+	},
+	// lsp-install-confirm
+	"lsp-install-confirm": {
+		{act: "lsp-install-confirm.yes", chords: []string{"y", "Y", "enter"}, flags: protected},
+		{act: "lsp-install-confirm.no", chords: []string{"n", "N", "esc"}, flags: protected},
+	},
+	// lsp-install-pick
+	"lsp-install-pick": {
+		{act: "lsp-install-pick.close", chords: []string{"esc", "ctrl+c"}, flags: protected},
+		{act: "lsp-install-pick.up", chords: []string{"up", "k"}},
+		{act: "lsp-install-pick.down", chords: []string{"down", "j"}},
+		{act: "lsp-install-pick.open", chords: []string{"enter"}},
+	},
 	// plugin-store
 	"plugin-store": {
 		{act: "plugin-store.close", chords: []string{"esc"}, flags: protected},
@@ -474,6 +492,53 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "fix-review.bottom", chords: []string{"end", "G"}},
 		{act: "fix-review.scroll-left", chords: []string{"left", "h"}},
 		{act: "fix-review.scroll-right", chords: []string{"right", "l"}},
+	},
+	// run
+	"run": {
+		{act: "run.blur", chords: []string{"esc"}, flags: protected},
+		{act: "run.close", chords: []string{"q"}},
+		{act: "run.stop", chords: []string{"ctrl+c", "x"}},
+		{act: "run.repeat", chords: []string{"r"}},
+		{act: "run.rerun-failed", chords: []string{"f"}},
+		{act: "run.enter", chords: []string{"enter"}},
+		{act: "run.up", chords: []string{"up", "k"}},
+		{act: "run.down", chords: []string{"down", "j"}},
+		{act: "run.page-up", chords: []string{"pgup"}},
+		{act: "run.page-down", chords: []string{"pgdown"}},
+		{act: "run.top", chords: []string{"home", "g"}},
+		{act: "run.bottom", chords: []string{"end", "G"}},
+	},
+	// problems
+	"problems": {
+		{act: "problems.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "problems.filter", chords: []string{"/"}},
+		{act: "problems.enter", chords: []string{"enter"}},
+		{act: "problems.up", chords: []string{"up", "k"}},
+		{act: "problems.down", chords: []string{"down", "j"}},
+		{act: "problems.page-up", chords: []string{"pgup"}},
+		{act: "problems.page-down", chords: []string{"pgdown"}},
+		{act: "problems.top", chords: []string{"home", "g"}},
+		{act: "problems.bottom", chords: []string{"end", "G"}},
+	},
+	// symbols: the picker has no single-letter commands at all — every
+	// printable key is query text.
+	"symbols": {
+		{act: "symbols.close", chords: []string{"esc", "ctrl+c"}, flags: protected},
+		{act: "symbols.enter", chords: []string{"enter"}},
+		{act: "symbols.up", chords: []string{"up"}},
+		{act: "symbols.down", chords: []string{"down"}},
+		{act: "symbols.page-up", chords: []string{"pgup"}},
+		{act: "symbols.page-down", chords: []string{"pgdown"}},
+		{act: "symbols.top", chords: []string{"home"}},
+		{act: "symbols.bottom", chords: []string{"end"}},
+		{act: "symbols.erase", chords: []string{"backspace"}},
+	},
+	// The filter field is its own pane, like the project-search prompt: while
+	// it owns the keyboard a letter is text, not the command it would name.
+	"problems-input": {
+		{act: "problems-input.cancel", chords: []string{"esc"}, flags: protected},
+		{act: "problems-input.apply", chords: []string{"enter"}},
+		{act: "problems-input.erase", chords: []string{"backspace"}},
 	},
 	// dap
 	"dap": {

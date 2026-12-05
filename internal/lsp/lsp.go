@@ -60,6 +60,11 @@ type Client struct {
 	diagMu      sync.RWMutex
 	onDiag      func(path string, diags []Diagnostic)
 	dead        atomic.Bool // the server process exited; calls fail fast
+	// workspaceSymbols is what the server answered about the capability. A
+	// server without it gets no request at all: `workspace/symbol` would come
+	// back either as an error or, worse, as an empty list that reads like "no
+	// symbols in this project".
+	workspaceSymbols atomic.Bool
 }
 
 type rpcRequest struct {
@@ -158,9 +163,13 @@ func (c *Client) initialize() {
 				"formatting": map[string]interface{}{"dynamicRegistration": false},
 				"completion": map[string]interface{}{"dynamicRegistration": false},
 			},
+			"workspace": map[string]interface{}{
+				"symbol": map[string]interface{}{"dynamicRegistration": false},
+			},
 		},
 	}
-	_, _ = c.call("initialize", params)
+	res, _ := c.call("initialize", params)
+	c.workspaceSymbols.Store(parseWorkspaceSymbolCapability(res))
 	_ = c.notify("initialized", map[string]interface{}{})
 	// Only now may other messages (didOpen/didChange/completion) be written:
 	// gopls accepts them only after the initialize handshake, and messages that

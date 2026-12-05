@@ -161,6 +161,57 @@ model = llama3
 	}
 }
 
+func TestLoadStickyScroll(t *testing.T) {
+	cfg := Defaults()
+	if !cfg.Editor.StickyScroll {
+		t.Error("sticky_scroll should default to true")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	if err := os.WriteFile(path, []byte("[editor]\nsticky_scroll = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadFile(path, &cfg)
+	if cfg.Editor.StickyScroll {
+		t.Error("sticky_scroll = true, want the file's false")
+	}
+
+	// Search-everywhere lists the key with the value the editor is using.
+	found := false
+	for _, s := range Settings(cfg) {
+		if s.Section == "editor" && s.Key == "sticky_scroll" {
+			found = true
+			if s.Value != "false" {
+				t.Errorf("sticky_scroll setting = %q, want false", s.Value)
+			}
+		}
+	}
+	if !found {
+		t.Error("Settings does not list sticky_scroll")
+	}
+}
+
+func TestLoadRunSection(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	content := "[run]\ntest = go test ./...\nlint = go vet ./...\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Defaults()
+	loadFile(path, &cfg)
+	if len(cfg.Run.Tasks) != 2 {
+		t.Fatalf("tasks = %+v, want two", cfg.Run.Tasks)
+	}
+	if got := cfg.Run.Tasks["test"]; got != "go test ./..." {
+		t.Errorf("test = %q", got)
+	}
+	if got := cfg.Run.Tasks["lint"]; got != "go vet ./..." {
+		t.Errorf("lint = %q", got)
+	}
+}
+
 func TestLoadProjectOverridesGlobal(t *testing.T) {
 	globalDir := t.TempDir()
 	globalPath := filepath.Join(globalDir, ".dmed.conf")
@@ -750,6 +801,49 @@ func TestWriteLangCreatesSectionInEmptyFile(t *testing.T) {
 	s := string(out)
 	if !strings.Contains(s, "[ui]") || !strings.Contains(s, "lang = ru") {
 		t.Errorf("missing [ui] lang:\n%s", s)
+	}
+}
+
+func TestWriteLSPLanguage(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	if err := os.WriteFile(path, []byte("[editor]\ntab_width = 2\n[lsp]\nenabled = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := WriteLSPLanguage(path, "python", "pyright-langserver --stdio"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := os.ReadFile(path)
+	s := string(out)
+	if !strings.Contains(s, "lang.python = pyright-langserver --stdio") {
+		t.Fatalf("lang.python not set:\n%s", s)
+	}
+	if !strings.Contains(s, "tab_width = 2") || !strings.Contains(s, "enabled = true") {
+		t.Fatalf("existing content clobbered:\n%s", s)
+	}
+
+	// Overwrite/update existing language
+	if err := WriteLSPLanguage(path, ".Python", "ruff server"); err != nil {
+		t.Fatal(err)
+	}
+	out2, _ := os.ReadFile(path)
+	s2 := string(out2)
+	if !strings.Contains(s2, "lang.python = ruff server") {
+		t.Fatalf("lang.python not updated:\n%s", s2)
+	}
+	if strings.Count(s2, "lang.python =") != 1 {
+		t.Fatalf("lang.python duplicated:\n%s", s2)
+	}
+
+	// Writes to empty file
+	emptyPath := filepath.Join(dir, "empty.conf")
+	if err := WriteLSPLanguage(emptyPath, "zig", "zls"); err != nil {
+		t.Fatal(err)
+	}
+	emptyOut, _ := os.ReadFile(emptyPath)
+	if !strings.Contains(string(emptyOut), "[lsp]") || !strings.Contains(string(emptyOut), "lang.zig = zls") {
+		t.Fatalf("empty file did not get [lsp] section:\n%s", string(emptyOut))
 	}
 }
 

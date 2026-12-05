@@ -183,7 +183,53 @@ The code is split into focused internal packages:
   the untitled buffer has no path to resolve. `setActiveTab` is the one focus
   choke point that records it and `fixPaneTabsAfterClose` the one place that
   renumbers both), `tree.go`, `mouse.go`,
-  `completion.go`, `palette.go`, `terminal.go` (the persistent shell; the reader
+  `completion.go`, `palette.go`, `run_panel.go` (the run dock: the `[run]`
+  task — config entries first, then `run.Detect` — streamed into a 12-row panel
+  below the terminal and above the status bar, so the terminal's hit-testing
+  keeps its rows. The task list *is* the palette (`openRunPalette` seeds it with
+  the query; every task is a `Run: <name>` item) — a second picker would be a
+  second list to learn. `runFocus` owns the keyboard only while the dock is
+  focused, and the claim sits **last** in `dispatchPanes`, so every modal above
+  it wins. Closing is refused while the task runs: the dock is where the exit
+  code is reported, and a hidden failure is worse than a panel that must be
+  stopped first. `stopRunOnExit` is `shutdown`'s half, or the task outlives the
+  editor), `workspace_symbols.go` (the project-wide symbol picker behind
+  `Ctrl+Alt+T`: one prompt, every printable key is query text, arrows choose,
+  `Enter` jumps. Three rules keep it honest: the server's declared
+  `workspaceSymbolProvider` decides whether the panel opens at all (an empty
+  list would read as "this project has no symbols"); every keystroke re-arms a
+  150 ms debounce and bumps `wsGen`, so a tick or a reply the query has moved
+  past is dropped; and the request itself is bounded at 2 s, because a server
+  still indexing is not an answer),
+  `run/tests.go` (the test half of a run: `ParseTests` reads `go test`'s
+  `--- PASS/FAIL/SKIP` lines — nested subtests included, each failure keeping
+  the first location printed under it — and `RerunFailed` narrows a plain
+  `go test` to `-run "^(…)$"`, refusing anything else and any command the human
+  already filtered; a run that printed no result line stays a plain log, so a
+  build's header never grows a test score. The parse runs once, in
+  `Session.Snapshot` after the exit, not on every frame),
+  `problems.go` (the problems panel: one list over two sources — the LSP
+  diagnostics the editor already pools per open tab, and the `path:line` rows of
+  the **last failed task** (a stopped task is the human's decision, not a
+  failure; a successful run clears them because the list is derived from
+  `runSnap`, not stored). A failing test is the third source and the reason
+  `TestResult` carries `Pkg`: `go test ./...` prints `x_test.go:12` with no
+  directory, so the package summary line is what `resolveTestPath` turns back
+  into a path, and an unattributable result is dropped rather than guessed at. Sorted by file then position, deduped by
+  `(path, line, message)` with the diagnostic winning the collision — it is the
+  row that carries a severity. The filter field is its own pane id
+  (`problems-input`), or `q` would close the panel instead of typing a letter;
+  that is the same split the project-search prompt uses),
+  `locations.go` (the clickable half of a `path:line` row: the parser is
+  `run.ParseLocations`, and this file decides whether the path a row names is a
+  real file of the project — parse and stat are memoized per row text, because
+  the panel repaints at every keystroke. `openLocation` is the single jump:
+  `pushJump` first, then `focusOrOpen`, the caret, `clampScroll`. A row whose
+  file is missing stays plain text: underlining it would advertise a jump Enter
+  cannot make. `Ctrl+Click` in the terminal panel and the palette's
+  "Terminal: Open Location at Cursor" route through the same pair — a
+  full-screen application that asked for the mouse keeps its clicks),
+  `terminal.go` (the persistent shell; the reader
   feeds child output through `termquery.go`, whose `termResponder` answers the
   capability queries a program blocks on before it paints — fish waits ten
   seconds on its primary device attribute query without a reply), `chat.go`
@@ -252,6 +298,14 @@ The code is split into focused internal packages:
   signature. Folding from inside must then move the caret onto the block's
   start line: `clampScroll` forces any block hiding the caret open again, so a
   caret left inside would undo the fold it just made),
+  `sticky.go` (the headers pinned above a scrolled viewport: the enclosing
+  chain of the first visible line, capped at two rows and dimmed. The chain
+  reuses the fold scan — `foldRanges` records each block's parent start, so a
+  line resolves through one binary search and one link per nesting level — and
+  the rows are painted, never inserted into `dispRows`: they take their height
+  out of the pane through `clampPaneOffset`, `maxScrollOffset` and the click
+  mapping. `[editor] sticky_scroll` is the startup value; the toggle is
+  session-only, like word wrap),
   `tools.go` (agent tools:
   READ/SEARCH/LIST_DIR/GLOB/RUN/REPLACE/EDIT), `tools_fs.go` (shared project
   walk plus the LIST_DIR/GLOB tools), `tools_core.go` (`toolEnv`: the TUI-free
@@ -279,6 +333,17 @@ The code is split into focused internal packages:
   is why the DAP client has `LaunchNoWait` and this path uses it — the serial
   launch → breakpoints → configurationDone order deadlocked there), `dap_panel.go`
   (threads/stack/variables/console panel rendering).
+- `internal/run/` — TUI-free project tasks: `Detect` reads the markers
+  (`go.mod`, `Cargo.toml`, `package.json`, `Makefile`, `pyproject.toml`) into a
+  name → command list for the picker; `Start` runs a command through the shell
+  with stdout and stderr on one pipe; `Snapshot` is the state a panel needs
+  (lines, dropped-line count, running/stopped, exit code, elapsed);
+  `ParseLocations` pulls `path:line[:col]` out of compiler output. The output
+  ring is bounded (2000 lines / 1 MiB) and reports how many lines it dropped;
+  `Updates` is a one-slot wake, so a burst of lines collapses into one repaint.
+  Stopping kills the process *tree* (`Setpgid` + negative-pid kill on Unix,
+  `taskkill /T /F` on Windows) — otherwise a stopped `go test` leaves its
+  compiled children behind.
 - `internal/agent/` — background AI agents (the project-rule core).
   `queue.go` — thread-safe task queue with progress/cancel; each worker
   registers its own `Wake()` channel (one Enqueue signals all of them, so a
@@ -419,6 +484,14 @@ The code is split into focused internal packages:
   from TODO_WRITE, `Merge` from TODO_SET (ticks a known step instead of
   appending a duplicate), `Render` is the single text both the model and the
   chat panel show.
+- `internal/run/` — the tasks the human runs (`[run]`), TUI-free: detection from
+  the project's marker files, a streaming process runner whose output is a ring
+  bounded by lines and bytes (the dropped count rides the snapshot, so a flood
+  cannot block the shell), a process-tree stop per platform, and the
+  `file:line[:col]` parser for output links (the dock and the terminal are its
+  two callers). A `[run]`
+  command is the user's own, so `allow_run` does not gate it; the model keeps
+  its gated RUN tool and cannot start a task.
 - `internal/ask/` — questions the model asks the user: `Queue.Next` pushes,
   `Answer`/`Cancel` resolve by id, so a round that asks twice keeps both.
 - `internal/mcp/` — the MCP client (external tool servers): JSON-RPC 2.0 over an
@@ -504,6 +577,11 @@ Conventions:
   skip list. `globMayContain` prunes conservatively — a wrong prune hides a
   file from the model, so it only returns false when the pattern provably
   cannot match under that directory.
+- The palette ranks a *title* hit above a description hit, whatever the fuzzy
+  scores say. A tooltip is long and matches almost any subsequence: without this
+  rule typing a command's own name loses to a line of prose that happens to hold
+  the letters (the run dock's "Hide the run output …" outranked "View: Toggle
+  Terminal" for `term`). `TestPaletteRanksTitleMatchesAboveDescriptions` pins it.
 - Plan mode is enforced by *absence of tools*, not by a runtime check:
   `readOnlyToolDefs` removes RUN/EDIT/REPLACE/SWITCH_MODE from the request, so
   there is nothing to call. Leaving plan mode needs the human (`SWITCH_MODE`

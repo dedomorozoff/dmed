@@ -1191,6 +1191,57 @@ cross-build. The cheap part first:
       synchronous as before, being the places plugins hook directly into the
       UI flow.
 
+### M14 — the viewport
+- [x] **Sticky context**: while a pane is scrolled into a block, the headers of
+      the blocks around the viewport stay pinned above it (up to two rows,
+      outermost first), so the function or class the code belongs to never
+      scrolls out of sight. The chain comes from the indentation fold scan
+      (`foldParents` records the enclosing block at scan time, so the walk is
+      one binary search plus one link per level), and the rows are painted, not
+      inserted into the display-row list: folding, wrapping, the gutter and
+      every scroll path keep their meaning. The row under the top edge names
+      the scope; a blank top line falls through to the first non-blank row, and
+      a folded block's summary row (which paints only "N lines hidden") pins the
+      header it belongs to instead of replacing it. A block's closing brace
+      still belongs to it. Pinned rows take their height out of the pane
+      viewport
+      (`clampPaneOffset`, the wheel bound, click hit-testing), dim their syntax
+      and mark the gutter with `↥`; a click on one jumps to that declaration.
+      `[editor] sticky_scroll` (default on) sets the startup value, `Alt+V` and
+      the palette toggle it for the session, and terminals that cannot carry
+      alt chords reach it through the palette. Unit tests pin the chain, the
+      blank-gap and closing-brace rules, the shifted viewport, click mapping and
+      the caret clamp; `tests/tui` scrolls a real 122-line file and asserts the
+      header on the first painted row.
+
+### M15 — the run → problems → jump loop
+Plan: [`docs/PLAN-M15.md`](docs/PLAN-M15.md) (proposed 2026-12-02). The editor
+can edit, navigate and debug, but a human cannot run a task: `RUN` is the
+model's gated tool (30 s, 8 KiB, no panel). This milestone closes the daily
+loop — edit → run → read the failure → jump to the line.
+- [x] `internal/run`: project task detection (`go.mod`, `Cargo.toml`,
+      `package.json`, `Makefile`, `pyproject.toml`), a streaming runner with a
+      bounded output ring and a process-tree stop, and the `file:line[:col]`
+      parser the dock and the terminal will share (wired by the items below).
+- [x] `[run]` config section (name = command, open-ended, no gate: these are
+      the human's commands) with the detected tasks as fallback.
+- [x] Run dock: task picker (`Ctrl+Alt+B`), streamed output, exit code and
+      elapsed time, repeat/stop (`Ctrl+Alt+S`), palette entries. A test run's
+      counts land in the header and `f` reruns only the failures.
+- [x] Clickable locations in the dock and in the terminal output; `Enter`/click
+      opens the file at the line.
+- [x] Test output understood, not just streamed: `go test`'s result lines are
+      parsed once at the exit, the passed/failed/skipped counts sit in the dock
+      header, and `f` narrows a plain `go test` to the tests that failed
+      (refused, with a status line, for any other command or a hand-written
+      `-run`).
+- [x] Problems panel: LSP diagnostics of every open tab plus the locations of a
+      failed task, sorted, filterable, `Enter` to jump; `Alt+E` stays the walk.
+- [x] Workspace symbols (`Ctrl+Alt+T`, `workspace/symbol`), with the server
+      capability checked and slow replies stamped.
+- [x] Docs: README and the man page for the shipped-but-undocumented LSP extras
+      (hover, references, outline, diagnostic walk) and for Run.
+
 ## Tech debt left by the October audit
 
 The 2026-10-01 audit plan (`docs/IMPROVEMENT-PLAN.md`, v0.8.3, rev `1b0c9b3`)
@@ -1247,6 +1298,16 @@ reread.
         `.pkg.tar.zst` (Arch, makepkg under a non-root user),
         Termux `.deb`, Windows `.zip`,
       - publishes a GitHub Release with all artifacts and auto-generated notes.
+- [x] Auto-update (`internal/update`): a background check against GitHub
+      Releases, a 24-hour cache, a semver comparison that treats `dev` as
+      older than everything, and an atomic download-and-rename that rolls back
+      on failure. Wired into the editor at startup (`[editor] check_updates`,
+      default on, skipped for `dev` builds), into the palette as
+      `update.check` / `update.apply`, and into the CLI as `dmed update`.
+      A replaced binary relaunches the editor in a fresh process so the user
+      sees the new version rather than a stale one; on Windows the rename
+      leaves the old process holding the `.old` backup open, which the
+      relaunch is the only way to free.
 - [ ] Publishing packages to external repositories (AUR / COPR / PPA) — not needed yet.
 
 ## Development rule

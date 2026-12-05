@@ -382,3 +382,34 @@ func TestPaletteSwitchLanguage(t *testing.T) {
 		t.Fatalf("lang not persisted:\n%s", data)
 	}
 }
+
+// TestPaletteRanksTitleMatchesAboveDescriptions pins the ranking rule the run
+// dock's commands exposed: "term" matched "Run: Close Panel" through its
+// tooltip ("...a running task must be stopped first") and outranked
+// "View: Toggle Terminal", whose title actually contains the word.
+func TestPaletteRanksTitleMatchesAboveDescriptions(t *testing.T) {
+	m := New()
+	m.width, m.height = 80, 24
+	m.openPalette(false)
+	m.paletteQ = []rune("term")
+
+	hits := m.filterPalette()
+	if len(hits) < 2 {
+		t.Fatalf("expected several hits for \"term\", got %d", len(hits))
+	}
+	// The rule, not one command's rank: every title hit comes before the
+	// first item that only matched its tooltip.
+	seenDescOnly := false
+	for _, h := range hits {
+		if fuzzyScore("term", m.cmdTitle(h)) >= 0 {
+			if seenDescOnly {
+				t.Fatalf("title hit %q ranked below a description-only hit", h.id)
+			}
+			continue
+		}
+		seenDescOnly = true
+	}
+	if !seenDescOnly {
+		t.Fatal("no description-only hit in the fixture; the rule is untested")
+	}
+}

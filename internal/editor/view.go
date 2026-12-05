@@ -24,6 +24,7 @@ var (
 	cursorStyle       = lipgloss.NewStyle().Reverse(true)
 	statusStyle       = lipgloss.NewStyle().Background(lipgloss.Color("236")).Foreground(lipgloss.Color("250"))
 	statusHiStyle     = lipgloss.NewStyle().Background(lipgloss.Color("61")).Foreground(lipgloss.Color("255")).Bold(true)
+	activeStyle       = lipgloss.NewStyle().Background(lipgloss.Color("61")).Foreground(lipgloss.Color("255")).Bold(true)
 	langStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Bold(true)
 	hintStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
 	activePaneStyle   = lipgloss.NewStyle().Background(lipgloss.Color("235"))
@@ -49,6 +50,8 @@ var (
 	ghostStyle        = lipgloss.NewStyle().Faint(true).Foreground(lipgloss.Color("243"))
 	blameStyle        = lipgloss.NewStyle().Faint(true).Foreground(lipgloss.Color("244"))
 	foldStyle         = lipgloss.NewStyle().Faint(true).Foreground(lipgloss.Color("110"))
+	stickyGutterStyle = lipgloss.NewStyle().Faint(true).Foreground(lipgloss.Color("244"))
+	stickyPinStyle    = lipgloss.NewStyle().Faint(true).Foreground(lipgloss.Color("110"))
 	bracketMatchStyle = lipgloss.NewStyle().Background(lipgloss.Color("239")).Foreground(lipgloss.Color("226")).Bold(true).Underline(true)
 )
 
@@ -208,7 +211,7 @@ func (m Model) contextBottomExtraRows() int {
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
 		m.aiFixReviewMode, m.conflictOpen, m.treeConfirm != "", m.quitConfirm,
 		m.aiCfgOpen, m.promptSave, m.promptOpen,
-		m.searchOpen, m.gotoOpen, m.lspRenameOpen, m.hoverOpen:
+		m.searchOpen, m.gotoOpen, m.lspRenameOpen, m.lspAddOpen, m.lspInstallConfirm, m.hoverOpen:
 		return 1
 	case m.gitInputMode():
 		return 1
@@ -226,7 +229,7 @@ func (m Model) gitInputMode() bool {
 }
 
 func (m Model) viewHeight() int {
-	h := m.height - 2 - m.contextBottomExtraRows() - m.finderExtraRows() - m.folderExtraRows() - m.paletteExtraRows() - m.langChooserExtraRows() - m.termExtraRows() - m.debugExtraRows() - m.pluginStoreExtraRows() - m.gitCommitExtraRows() - m.aiInlineExtraRows() - m.aiFixExtraRows() - m.agentPromptExtraRows() - m.askExtraRows() - m.projSearchExtraRows() - m.lspActionsExtraRows() - m.m10PanelExtraRows()
+	h := m.height - 2 - m.contextBottomExtraRows() - m.finderExtraRows() - m.folderExtraRows() - m.paletteExtraRows() - m.langChooserExtraRows() - m.termExtraRows() - m.debugExtraRows() - m.pluginStoreExtraRows() - m.gitCommitExtraRows() - m.aiInlineExtraRows() - m.aiFixExtraRows() - m.agentPromptExtraRows() - m.askExtraRows() - m.projSearchExtraRows() - m.lspActionsExtraRows() - m.lspInstallPickExtraRows() - m.m10PanelExtraRows() - m.runExtraRows() - m.problemsExtraRows() - m.wsExtraRows()
 	if h < 1 {
 		h = 1
 	}
@@ -293,6 +296,10 @@ func (m Model) contextBottomRow() string {
 		return m.searchLine()
 	} else if m.gotoOpen {
 		return m.gotoLine()
+	} else if m.lspAddOpen {
+		return m.lspAddLine()
+	} else if m.lspInstallConfirm {
+		return m.lspInstallConfirmLine()
 	}
 	return ""
 }
@@ -394,6 +401,9 @@ func (m Model) View() tea.View {
 	if m.modelPickOpen {
 		rows = append(rows, m.withDivider(m.modelPickPanel())...)
 	}
+	if m.lspInstallPickOpen {
+		rows = append(rows, m.withDivider(m.lspInstallPickPanel())...)
+	}
 	if m.agentPrompt {
 		rows = append(rows, m.agentPromptInputRender()...)
 	}
@@ -420,6 +430,15 @@ func (m Model) View() tea.View {
 	}
 	if m.termOpen {
 		rows = append(rows, m.withDivider(m.terminalPanel())...)
+	}
+	if m.runOpen {
+		rows = append(rows, m.withDivider(m.runPanel())...)
+	}
+	if m.problemsOpen {
+		rows = append(rows, m.withDivider(m.problemsPanel())...)
+	}
+	if m.wsOpen {
+		rows = append(rows, m.withDivider(m.workspaceSymbolsPanel())...)
 	}
 	rows = append(rows, m.statusBar())
 	// The completion popup floats under the edit line instead of being pinned
@@ -609,10 +628,18 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 	if t.hasFolds(tabW) {
 		foldW = 1
 	}
+	// Sticky headers occupy the first rows of the pane and shift the content
+	// down; they are computed from the same display-row list, so a folded or
+	// wrapped top line names the right scope.
+	pins := m.stickyLines(paneIdx, disp, h)
 
 	for row := 0; row < h; row++ {
+		if row < len(pins) {
+			rows[row] = m.renderStickyRow(p, t, pins[row], gw, foldW, contentW, syntaxLines)
+			continue
+		}
 		var d dispRow
-		if di := p.offsetY + row; di >= 0 && di < len(disp) {
+		if di := p.offsetY + row - len(pins); di >= 0 && di < len(disp) {
 			d = disp[di]
 		} else {
 			// Beyond the displayed content: a blank row.
@@ -736,7 +763,7 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 					// Only overlay ghost on blank/gap rows to avoid obscuring real code.
 					rows[row] = gutStr + ghostStyle.Render(ghost)
 				} else {
-					rows[row] = gutStr + m.renderLine(p, t, ln, contentW, active, syntaxLines)
+					rows[row] = gutStr + m.renderLine(p, t, ln, contentW, active, syntaxLines, false)
 				}
 				continue
 			}
@@ -749,7 +776,7 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 		if wrap {
 			rows[row] = gutStr + m.renderLineWrap(p, t, ln, segStart, segEnd, active, syntaxLines)
 		} else {
-			rows[row] = gutStr + m.renderLine(p, t, ln, contentW, active, syntaxLines)
+			rows[row] = gutStr + m.renderLine(p, t, ln, contentW, active, syntaxLines, false)
 			rows[row] = m.appendBlame(rows[row], t, diff, ln, contentW)
 		}
 	}
@@ -823,7 +850,7 @@ func (m Model) renderLineWrap(p *pane, t *tab, ln, segStart, segEnd int, activeP
 	}
 	pp := *p
 	pp.offsetX = segStart
-	return m.renderLine(&pp, t, ln, segEnd-segStart, activePane, syntaxLines)
+	return m.renderLine(&pp, t, ln, segEnd-segStart, activePane, syntaxLines, false)
 }
 
 // diagMarkFor returns the gutter marker for a line given the file's
@@ -1093,6 +1120,23 @@ func (m Model) promptLine() string {
 		label = m.t("prompt.new_folder")
 	}
 	line := statusHiStyle.Render(label) + statusStyle.Render(string(m.promptIn)) + cursorStyle.Render(" ")
+	fill := m.width - lipgloss.Width(line)
+	if fill > 0 {
+		line += statusStyle.Render(strings.Repeat(" ", fill))
+	}
+	return line
+}
+
+func (m Model) lspAddLine() string {
+	label := m.t("lsp.prompt_lang")
+	hint := m.t("lsp.hint_step1")
+	if m.lspAddStep == 1 {
+		label = m.t("lsp.prompt_cmd", m.lspAddLang)
+		hint = m.t("lsp.hint_step2")
+	}
+	line := statusHiStyle.Render(label) +
+		statusStyle.Render(string(m.lspAddIn)) + cursorStyle.Render(" ") +
+		hintStyle.Render(hint)
 	fill := m.width - lipgloss.Width(line)
 	if fill > 0 {
 		line += statusStyle.Render(strings.Repeat(" ", fill))
@@ -2456,7 +2500,7 @@ func styleKey(tokens []syntax.Token, i int) int {
 	return 1000
 }
 
-func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLines []syntax.HighlightedLine) string {
+func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLines []syntax.HighlightedLine, pinned bool) string {
 	if w <= 0 || ln >= t.buf.LineCount() {
 		return ""
 	}
@@ -2529,7 +2573,7 @@ func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLin
 		isCur bool
 	}
 	var matches []matchInfo
-	if len(m.searchQuery) > 0 {
+	if !pinned && len(m.searchQuery) > 0 {
 		curCol := t.buf.Col()
 		for _, sm := range m.matchRanges(raw) {
 			expStart := rawToExp[sm.col]
@@ -2579,10 +2623,11 @@ func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLin
 		end = len(exp)
 	}
 
-	// Selection range
+	// Selection range. A pinned context row is not part of the editable view:
+	// it carries no selection and no caret, only the line's syntax.
 	selStart := -1
 	selEnd := -1
-	if t.buf.HasSelection() {
+	if !pinned && t.buf.HasSelection() {
 		if t.buf.IsColumnSelection() {
 			// A rectangle highlights one cell per row, not the span between its
 			// corners — ColumnCell clamps to this row and says when it is empty.
@@ -2665,6 +2710,11 @@ func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLin
 					break
 				}
 			}
+		}
+		// Pinned rows are context, not code you can touch: dim the syntax so
+		// the boundary between them and the buffer below is unmistakable.
+		if pinned {
+			st = st.Faint(true)
 		}
 
 		for _, cc := range carets {
@@ -2880,7 +2930,7 @@ func (m Model) statusBar() string {
 		}
 	}
 	hint := ""
-	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
+	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
 		hint = m.t("")
 		if m.layout != splitNone {
 			hint += m.t("status.f8_pane")

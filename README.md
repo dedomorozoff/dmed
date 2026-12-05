@@ -27,6 +27,10 @@ AI is part of the workflow, not the point of it: agents read, propose and run �
 - **Syntax highlighting** (Chroma) for 100+ languages, styles configurable (`syntax_theme`)
   and recolourable token by token (`[theme]`, with a live preview), streamed in the background
 - **Code folding** (`Alt+C`/`Alt+O`, gutter chevrons, mouse-driven, hidden-line counts)
+- **Sticky context** (`Alt+V`, `[editor] sticky_scroll`): the headers of the
+  blocks around the viewport stay pinned above it — the function, the loop, the
+  class you are inside never scroll out of sight. Click a pinned header to jump
+  to it.
 - **Find & replace** in file (`Ctrl+F`/`Ctrl+H`) with regex; `F3`/`Shift+F3` walk matches
 - **Word wrap** (`Alt+Z`), sticky goal column, move lines (`Alt+↑/↓`), duplicate/delete line, `Ctrl+/` toggle comment
 - **Fuzzy file finder** (`Ctrl+O`/`F3`) over the project tree
@@ -61,9 +65,11 @@ AI is part of the workflow, not the point of it: agents read, propose and run �
 
 ### Developer Tools
 
-- **Persistent built-in terminal** (`Alt+T`): ConPTY/PTY shell with ANSI colors, resize, paste, mouse forwarding and full-screen TUI support
-- **LSP**: diagnostics in the gutter, completion, go-to-definition (`F12`/`Ctrl+Click`), **rename** (`Ctrl+Alt+R`), **code actions** (`Ctrl+Alt+Q`), **format document** (`Ctrl+Alt+F` — the language server lays out the file, `gofmt` via gopls, `prettier` via the TS server; the result lands in the buffer unsaved, `Ctrl+S` keeps it). Missing servers print their install hint.
+- **Persistent built-in terminal** (`Alt+T`): ConPTY/PTY shell with ANSI colors, resize, paste, mouse forwarding and full-screen TUI support; `Ctrl+Click` on a printed `file:line` opens it (palette: "Terminal: Open Location at Cursor")
+- **Run tasks** (`Ctrl+Alt+B`): a docked panel that runs a project task and streams its output — `[run]` entries from `.dmed.conf` first, then what the project markers suggest (`go test ./...`, `npm test`, `make`, `pytest`, …). Exit code and elapsed time in the header, a test run's passed/failed/skipped counts beside them, output ring in the body (`j`/`k`/`PgUp`/`g`/`G` move a cursor, the wheel scrolls), `r` repeats, `f` reruns only the failed tests (a plain `go test` is narrowed to `-run "^(TestA|TestB)$"`; any other command is refused with a status line rather than rewritten), `Ctrl+Alt+S` stops the whole process tree. A row with a `file:line` the project really has is underlined and `Enter` opens it — the run → read → jump loop without leaving the editor. The palette lists every task as `Run: <name>`, plus `Run: Rerun Failed Tests` while the last run has failures the command can be narrowed to; the docked shell keeps running while you edit.
+- **LSP**: diagnostics in the gutter, **hover** (`Ctrl+K`), **find references** (`Shift+F12`), **document outline** (`Ctrl+Alt+O`), completion, go-to-definition (`F12`/`Ctrl+Click`), **rename** (`Ctrl+Alt+R`), **code actions** (`Ctrl+Alt+Q`), **format document** (`Ctrl+Alt+F` — the language server lays out the file, `gofmt` via gopls, `prettier` via the TS server; the result lands in the buffer unsaved, `Ctrl+S` keeps it); `Alt+E`/`Alt+Shift+E` walk the diagnostics of the current file. Missing servers print their install hint.
 - **Autocompletion** (`Ctrl+Space`, auto-trigger): buffer words + LSP for Go, Python, TS/JS, Rust, C/C++, Lua, Ruby, PHP, Zig, JSON, YAML, CSS, HTML
+- **Problems panel** (`Ctrl+Alt+E`): every diagnostic of the open files plus the locations printed by the last failed task and its failing tests, in one list sorted by file and position — severity letter, `file:line:col`, message, source. `j`/`k`/`PgUp`/`g`/`G` move, `/` filters, `Enter` opens the row and records a jump-list entry; `Alt+E`/`Alt+Shift+E` stay the quick walk of the active file.
 - **Debugger** (`Ctrl+Alt+D`): DAP-based — gutter breakpoints (`F4` or left-click, bookmarks on middle-click), run/continue (`F5`), steps (`F6`/`F7`/`Shift+F7`), stop (`Shift+F5`); a threads/stack/variables/console panel that is fully mouse-driven with expression eval. Go/Delve, C/C++ (lldb-dap, CodeLLDB or GDB 14+) and PHP/Xdebug (own DBGp client) out of the box; any other adapter (debugpy, node/js-debug) via `[debug]` config.
 - **Lua plugins**: keybindings, palette commands and events; hot-reload; built-in plugin store
 - **Localization** en/ru, switchable from the palette
@@ -188,6 +194,8 @@ because they explain behaviour, not just keys.
 | `Ctrl+B` / `F9` | Toggle project tree |
 | `Ctrl+G` | Git panel |
 | `Alt+T` | Terminal |
+| `Ctrl+Alt+B` | Run a task (picker: `[run]` tasks and detected ones) |
+| `Ctrl+Alt+S` | Stop the running task |
 | `Alt+A` / `Alt+L` | AI chat / Agent panel |
 
 The status bar icons (`▤` tree, `⎇` git, `✦` AI, `◉` debug, `❯` terminal) are clickable and show their shortcut on hover.
@@ -264,6 +272,7 @@ tab_width = 4
 syntax_theme = monokai      # any chroma style name
 line_numbers = true
 word_wrap = false           # wrap long lines to pane width (Alt+Z toggles)
+sticky_scroll = true        # pin enclosing block headers above the viewport (Alt+V toggles)
 skipped_dirs = .git,node_modules,vendor
 
 [ai]                        # everything below defaults sensibly; the wizard writes it

@@ -21,6 +21,7 @@ type Config struct {
 	LSP     LSPConfig
 	Keys    KeysConfig
 	Theme   ThemeConfig
+	Run     RunConfig
 }
 
 // ThemeConfig is the [theme] section: the user's colours on top of a chroma
@@ -102,6 +103,18 @@ type LSPConfig struct {
 	Languages map[string]string
 }
 
+// RunConfig is the [run] section: the tasks the human runs from the editor.
+//
+// The key is the task name and the value the shell command line, executed in
+// the project root. The grammar is open-ended like [keys] and [theme] — config
+// keeps every name as written (lower-cased by the INI reader, as all keys are)
+// and never decides whether the command makes sense. Whether a task may run is
+// not a config question either: these are the user's own commands, not the
+// model's, so allow_run does not gate them.
+type RunConfig struct {
+	Tasks map[string]string
+}
+
 // KeysConfig is the [keys] section: the commands the user renamed.
 //
 // The action id is the name a binding is addressed by (see the editor's
@@ -144,7 +157,12 @@ type EditorConfig struct {
 	SyntaxTheme string
 	LineNumbers bool
 	WordWrap    bool
-	SkippedDirs []string
+	// StickyScroll pins the enclosing block headers above the viewport while
+	// a pane is scrolled into a block, so the function or class the code
+	// belongs to never scrolls out of sight.
+	StickyScroll bool
+	CheckUpdates bool
+	SkippedDirs  []string
 }
 
 // AIConfig holds AI-related settings.
@@ -293,6 +311,8 @@ func Settings(cfg Config) []Setting {
 		{"editor", "syntax_theme", cfg.Editor.SyntaxTheme},
 		{"editor", "line_numbers", strconv.FormatBool(cfg.Editor.LineNumbers)},
 		{"editor", "word_wrap", strconv.FormatBool(cfg.Editor.WordWrap)},
+		{"editor", "sticky_scroll", strconv.FormatBool(cfg.Editor.StickyScroll)},
+		{"editor", "check_updates", strconv.FormatBool(cfg.Editor.CheckUpdates)},
 		{"editor", "skipped_dirs", strings.Join(cfg.Editor.SkippedDirs, ",")},
 		{"ui", "lang", cfg.UI.Lang},
 		{"ui", "tree_width", strconv.Itoa(cfg.UI.TreeWidth)},
@@ -382,11 +402,13 @@ func Defaults() Config {
 	free := PollinationsPreset()
 	return Config{
 		Editor: EditorConfig{
-			TabWidth:    4,
-			SyntaxTheme: "monokai",
-			LineNumbers: true,
-			WordWrap:    false,
-			SkippedDirs: []string{".git", "node_modules"},
+			TabWidth:     4,
+			SyntaxTheme:  "monokai",
+			LineNumbers:  true,
+			WordWrap:     false,
+			StickyScroll: true,
+			CheckUpdates: true,
+			SkippedDirs:  []string{".git", "node_modules"},
 		},
 		AI: AIConfig{
 			Provider:    free.Name,
@@ -584,6 +606,12 @@ func loadFile(path string, cfg *Config) {
 		}
 		if v, ok := s["word_wrap"]; ok {
 			cfg.Editor.WordWrap = parseBool(v)
+		}
+		if v, ok := s["sticky_scroll"]; ok {
+			cfg.Editor.StickyScroll = parseBool(v)
+		}
+		if v, ok := s["check_updates"]; ok {
+			cfg.Editor.CheckUpdates = parseBool(v)
 		}
 		if v, ok := s["skipped_dirs"]; ok {
 			cfg.Editor.SkippedDirs = parseList(v)
@@ -858,6 +886,17 @@ func loadFile(path string, cfg *Config) {
 			cfg.Theme.Tokens[token] = v
 		}
 	}
+
+	// [run] — task name = shell command, run in the project root. Open-ended:
+	// the name is the user's label and the command is theirs to write.
+	if s, ok := sections["run"]; ok {
+		if cfg.Run.Tasks == nil {
+			cfg.Run.Tasks = make(map[string]string, len(s))
+		}
+		for name, command := range s {
+			cfg.Run.Tasks[name] = command
+		}
+	}
 }
 
 // parseINI reads an INI file and returns section -> key -> value.
@@ -1066,6 +1105,15 @@ func WriteLSP(path string, l LSPConfig) (int, error) {
 		}
 	}
 	return writeSection(path, "lsp", known)
+}
+
+// WriteLSPLanguage sets the `[lsp] lang.<id>` command in the INI file at path,
+// preserving all other sections, keys, and comments.
+func WriteLSPLanguage(path, lang, cmd string) error {
+	lang = strings.ToLower(strings.TrimSpace(lang))
+	lang = strings.TrimPrefix(lang, ".")
+	_, err := writeSection(path, "lsp", [][2]string{{"lang." + lang, strings.TrimSpace(cmd)}})
+	return err
 }
 
 // WriteTheme merges the given token rules into the [theme] section of the INI
