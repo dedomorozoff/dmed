@@ -2,6 +2,7 @@ package editor
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,7 +59,7 @@ func loadChatHistory(root string) *chatHistory {
 	return &h
 }
 
-func saveChatHistory(root string, h *chatHistory) {
+func saveChatHistory(root string, h *chatHistory) error {
 	if len(h.Threads) > maxChatThreads {
 		h.Threads = h.Threads[:maxChatThreads]
 	}
@@ -67,9 +68,14 @@ func saveChatHistory(root string, h *chatHistory) {
 	}
 	data, err := json.MarshalIndent(h, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
-	_ = os.WriteFile(chatHistoryPath(root), data, 0o644)
+	// A failed write used to vanish here: the transcript looked saved and was
+	// not, which is the one failure a chat history must not hide.
+	if err := os.WriteFile(chatHistoryPath(root), data, 0o644); err != nil {
+		return fmt.Errorf("%s: %w", chatHistoryFileName, err)
+	}
+	return nil
 }
 
 // loadChatPanelHistory reads the persisted threads and prompts when the chat
@@ -86,9 +92,14 @@ func (m *Model) loadChatPanelHistory() {
 	m.chatHistLoaded = true
 }
 
-// persistChatHistory writes the current threads + prompts to disk.
+// persistChatHistory writes the current threads + prompts to disk. A failure
+// is remembered as chatSaveErr and painted at the bottom of the transcript.
 func (m *Model) persistChatHistory() {
-	saveChatHistory(m.root, &chatHistory{Threads: m.chatThreads, Prompts: m.chatPrompts})
+	if err := saveChatHistory(m.root, &chatHistory{Threads: m.chatThreads, Prompts: m.chatPrompts}); err != nil {
+		m.chatSaveErr = err.Error()
+		return
+	}
+	m.chatSaveErr = ""
 }
 
 // saveChatThread stores the current conversation as a thread (updating it in

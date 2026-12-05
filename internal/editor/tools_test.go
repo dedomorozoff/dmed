@@ -191,10 +191,23 @@ func TestCompactLinesTruncatesLongOutput(t *testing.T) {
 	in := "l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7"
 	got := m.compactLines(in, 80, 4)
 	if len(got) != 5 {
-		t.Fatalf("want 4 lines + overflow marker, got %d: %v", len(got), got)
+		t.Fatalf("want 4 content lines + overflow marker, got %d: %v", len(got), got)
 	}
-	if !strings.Contains(got[4], "more lines") {
-		t.Fatalf("want overflow marker, got %q", got[4])
+	// Both ends survive: a failed RUN puts its verdict on the last line.
+	if got[0] != "l0" || got[len(got)-1] != "l7" {
+		t.Fatalf("want the first and the last line kept, got %v", got)
+	}
+	marker := -1
+	for i, l := range got {
+		if strings.Contains(l, "more lines") {
+			marker = i
+		}
+	}
+	if marker < 0 {
+		t.Fatalf("want overflow marker, got %v", got)
+	}
+	if marker == 0 || marker == len(got)-1 {
+		t.Fatalf("marker must sit between the head and the tail, got %v", got)
 	}
 }
 

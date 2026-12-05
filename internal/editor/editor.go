@@ -722,11 +722,14 @@ type Model struct {
 	// chatQueue holds follow-ups typed while a turn is streaming. They are
 	// sent in order when the turn ends without tool calls; an error leaves
 	// them parked here until the next Enter.
-	chatQueue  []string
-	chatRows   []chatRow
-	chatScroll int    // lines of scrollback from the bottom (0 = follow)
-	chatModel  string // resolved Ollama model tag
-	ai         ai.Provider
+	chatQueue []string
+	// chatSaveErr is the last history write failure, shown as a row: losing the
+	// transcript silently is worse than a red line nobody asked for.
+	chatSaveErr string
+	chatRows    []chatRow
+	chatScroll  int    // lines of scrollback from the bottom (0 = follow)
+	chatModel   string // resolved Ollama model tag
+	ai          ai.Provider
 	// aiKey fingerprints the [ai] settings the current provider was built
 	// from, so a hot-reloaded .dmed.conf transparently rebuilds it instead of
 	// pinning the session to a stale endpoint/model/key.

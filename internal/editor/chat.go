@@ -1432,6 +1432,13 @@ func (m *Model) rebuildChatRows() {
 		}
 		add("hint", "")
 	}
+	if m.chatSaveErr != "" {
+		// The transcript is the one thing a user assumes is on disk: say so when
+		// it is not, instead of losing the session quietly.
+		for _, l := range wrapRunes(m.t("chat.history_unsaved")+": "+m.chatSaveErr, inner) {
+			add("err", l)
+		}
+	}
 	// The plan goes last so it stays visible without scrolling back.
 	m.todoBlock(add, inner)
 	if len(rows) == 0 {
@@ -1485,8 +1492,10 @@ func (m Model) addToolResultRow(rows *[]chatRow, add func(string, string), msg a
 	add("hint", "")
 }
 
-// compactLines keeps the first few lines of a tool result and caps line
-// length so a READ or RUN dump never floods the chat panel.
+// compactLines keeps a tool result readable inside the panel: the first few
+// lines, a marker saying how many were hidden, and the last few. The tail is
+// what a failed RUN or a truncated SEARCH puts its verdict in — a head-only
+// window used to cut exactly the line the user needed.
 func (m Model) compactLines(s string, w, maxLines int) []string {
 	if w < 1 {
 		w = 1
@@ -1494,17 +1503,32 @@ func (m Model) compactLines(s string, w, maxLines int) []string {
 	if maxLines < 1 {
 		maxLines = 1
 	}
-	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
-	out := make([]string, 0, maxLines+1)
-	for i, ln := range lines {
-		if i >= maxLines {
-			out = append(out, " "+m.g.ellipsis+" ("+strconv.Itoa(len(lines)-maxLines)+" more lines)")
-			break
-		}
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n"), "\n")
+	capLine := func(ln string) string {
 		if r := []rune(ln); len(r) > w {
-			ln = string(r[:w]) + m.g.ellipsis
+			return string(r[:w]) + m.g.ellipsis
 		}
-		out = append(out, ln)
+		return ln
+	}
+	out := make([]string, 0, maxLines+1)
+	if len(lines) <= maxLines {
+		for _, ln := range lines {
+			out = append(out, capLine(ln))
+		}
+		return out
+	}
+	// Keep the budget spread across both ends once there is room for a tail;
+	// with a very small budget the head wins, as it always did.
+	head, tail := maxLines, 0
+	if maxLines >= 4 {
+		head, tail = maxLines-2, 2
+	}
+	for _, ln := range lines[:head] {
+		out = append(out, capLine(ln))
+	}
+	out = append(out, " "+m.g.ellipsis+" ("+strconv.Itoa(len(lines)-head-tail)+" more lines)")
+	for _, ln := range lines[len(lines)-tail:] {
+		out = append(out, capLine(ln))
 	}
 	return out
 }
