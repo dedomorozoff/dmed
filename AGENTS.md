@@ -6,7 +6,7 @@ Guidance for AI coding agents working on this repository.
 
 dmed is a terminal code editor (Bubbletea/TUI in Go) with AI agents as
 first-class participants. It is well past the original "single-file skeleton":
-milestones M0–M7 of [ROADMAP.md](ROADMAP.md) are done (version 0.9.x) — the
+milestones M0–M7 of [ROADMAP.md](ROADMAP.md) are done (version 0.11.1) — the
 editor has splits, multi-cursor, rope-based buffers, syntax highlighting,
 file watching, git integration, AI chat/inline/ghost, a background agent
 queue with diff-review, LSP client (diagnostics, definition, rename, code
