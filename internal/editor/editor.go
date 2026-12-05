@@ -711,13 +711,17 @@ type Model struct {
 	complStart  int
 
 	// Right-side AI chat panel (local Ollama)
-	chatOpen   bool
-	chatFocus  bool
-	chatIn     []rune
-	chatMsgs   []ai.Message
-	chatReply  string // assistant reply being streamed
-	chatErr    string
-	chatBusy   bool
+	chatOpen  bool
+	chatFocus bool
+	chatIn    []rune
+	chatMsgs  []ai.Message
+	chatReply string // assistant reply being streamed
+	chatErr   string
+	chatBusy  bool
+	// chatQueue holds follow-ups typed while a turn is streaming. They are
+	// sent in order when the turn ends without tool calls; an error leaves
+	// them parked here until the next Enter.
+	chatQueue  []string
 	chatRows   []chatRow
 	chatScroll int    // lines of scrollback from the bottom (0 = follow)
 	chatModel  string // resolved Ollama model tag
@@ -1635,7 +1639,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.saveChatThread()
 			m.rebuildChatRows()
-			return m, nil
+			// A follow-up typed while this turn was streaming starts the next
+			// one; the queue is the only thing that can begin a turn on its own.
+			return m, m.chatQueueNext()
 		default:
 			m.chatReply += msg.Delta
 			if msg.HasUsage {

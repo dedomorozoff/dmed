@@ -1708,6 +1708,9 @@ func (m Model) chatPanel(h int) []string {
 	if m.chatBusy {
 		header += statusStyle.Render(m.t("ai.streaming"))
 	}
+	if n := len(m.chatQueue); n > 0 {
+		header += statusStyle.Render(fmt.Sprintf(" %s%d %s", m.g.dotSep, n, m.t("chat.queued_short")))
+	}
 	if n := len(m.chatThreads); n > 0 {
 		pos := "new"
 		if m.chatThreadPos >= 0 {

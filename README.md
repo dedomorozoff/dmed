@@ -77,7 +77,7 @@ AI is part of the workflow, not the point of it: agents read, propose and run �
 
 ### AI (second to the editor, wired to the same review gate)
 
-- **Chat** (`Alt+A`): streaming conversation with project context; **inline rewrite** (`Alt+I`) rolls a selected region through a model, **ghost suggestions** (`Alt+G`) autocomplete inside the editor
+- **Chat** (`Alt+A`): streaming conversation with project context; **inline rewrite** (`Alt+I`) rolls a selected region through a model, **ghost suggestions** (`Alt+G`) autocomplete inside the editor. Keep typing while the answer streams — Enter queues the message (up to 8), the next turn starts by itself when this one ends, and the header shows how many are waiting; `Esc` stops the turn and drops the queue
 - **Works with zero setup**: no provider, no key, no account — a session falls back to a keyless public provider and says so (a `CLOUD` badge stays in the chat header). `free_fallback = false` keeps every request local; with a running Ollama the chat just works.
 - **Tools the model can call**: `READ`, `SEARCH` (regex), `LIST_DIR`, `GLOB`, `RUN`, `REPLACE`, `EDIT`, `TODO_*` (a visible plan), `ASK_USER` (the loop waits for your answer), `SWITCH_MODE`, `WEB_SEARCH` (opt-in DuckDuckGo) and `SUB_AGENT` (a delegated task whose diff waits in the same review panel). Read-only tools need no confirmation; every proposed change arrives as a diff to accept or reject
 - **Plan mode**: the model gets read-only tools and has to ask you before it may edit anything

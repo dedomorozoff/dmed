@@ -233,7 +233,11 @@ The code is split into focused internal packages:
   feeds child output through `termquery.go`, whose `termResponder` answers the
   capability queries a program blocks on before it paints — fish waits ten
   seconds on its primary device attribute query without a reply), `chat.go`
-  (AI chat), `chat_slash.go` (slash commands: `/name args` expands a template
+  (AI chat: one turn at a time — Enter while a turn streams *queues* the text
+  (`chatQueue`, capped, drained by `chatQueueNext` from the Done handler) instead
+  of dropping it, so a follow-up typed ahead of the answer starts the next turn by
+  itself; `Esc` stops the turn and drops the queue, because a message meant to
+  build on a stopped answer is not what the user asked for), `chat_slash.go` (slash commands: `/name args` expands a template
   before submit — project `.dmed/templates` beats `~/.dmed/templates` beats the
   built-ins, scanned at submit because templates are edited in the very editor
   that reads them; a first `# ` line is the description and never ships;

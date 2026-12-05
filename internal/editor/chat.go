@@ -501,22 +501,61 @@ func (m *Model) copyChatLast() {
 	m.msg = m.t("msg.copied")
 }
 
-// chatSubmit sends the current input to the AI. It returns a tea.Cmd that
-// reads the stream only if a request actually went out; when the input is
-// empty or a stream is already running it returns nil and leaves the input
-// intact.
+// chatSubmit sends the current input to the AI. While a turn is streaming the
+// message is queued instead of dropped: a follow-up typed ahead of the answer
+// is sent as soon as the turn ends. With an empty input, a message parked by a
+// failed turn (or a stop) goes out now.
 func (m *Model) chatSubmit() tea.Cmd {
 	text := strings.TrimSpace(string(m.chatIn))
-	if text == "" || m.chatBusy {
+	if text == "" {
+		return m.chatQueueNext()
+	}
+	if m.chatBusy {
+		return m.chatQueueAdd(text)
+	}
+	m.chatIn = nil
+	return m.chatSend(text)
+}
+
+// chatQueueMax caps the waiting messages: enough for a thought-out follow-up,
+// few enough that a stuck Enter key cannot build a transcript of its own.
+const chatQueueMax = 8
+
+// chatQueueAdd parks a follow-up typed while the turn is streaming.
+func (m *Model) chatQueueAdd(text string) tea.Cmd {
+	if len(m.chatQueue) >= chatQueueMax {
+		m.msg = fmt.Sprintf(m.t("chat.queue_full"), chatQueueMax)
 		return nil
 	}
+	m.chatQueue = append(m.chatQueue, text)
+	m.chatIn = nil
+	m.msg = fmt.Sprintf(m.t("chat.queued"), len(m.chatQueue))
+	m.rebuildChatRows()
+	return nil
+}
+
+// chatQueueNext sends the head of the queue when the conversation is idle. It
+// is what the Done handler calls, so a queued message starts the next turn by
+// itself; the same entry point backs Enter on an empty input after a failure.
+func (m *Model) chatQueueNext() tea.Cmd {
+	if m.chatBusy || len(m.chatQueue) == 0 {
+		return nil
+	}
+	text := m.chatQueue[0]
+	m.chatQueue = m.chatQueue[1:]
+	return m.chatSend(text)
+}
+
+// chatSend starts one turn for text: slash expansion, model pick, transcript
+// append and the streaming state. The input line is the caller's business, so
+// both a typed Enter and a queued message go through the same door.
+func (m *Model) chatSend(text string) tea.Cmd {
 	// A leading "/" is a command, not a message: the template it names is
 	// what the model sees, while the prompt history keeps the raw command —
 	// recall (↑) must give back what was typed, not a paragraph. An unknown
 	// name (or a bare "/") answers with the listing and sends nothing.
 	expanded := text
 	if prompt, notice, isCommand := m.expandSlash(text); isCommand {
-		m.chatIn = nil
 		if notice != "" {
 			m.chatErr = notice
 			m.rebuildChatRows()
@@ -524,7 +563,6 @@ func (m *Model) chatSubmit() tea.Cmd {
 		}
 		expanded = prompt
 	}
-	m.chatIn = nil
 	if m.chatModel == "" {
 		m.pickChatModel()
 		if m.chatModel == "" {
@@ -592,9 +630,16 @@ func (m *Model) chatStop() tea.Cmd {
 		m.chatMsgs = append(m.chatMsgs, ai.Message{Role: "assistant", Content: m.chatReply})
 		m.chatReply = ""
 	}
+	if n := len(m.chatQueue); n > 0 {
+		// Stopping is the user saying "not this": sending the follow-ups that
+		// were meant to build on it would be the opposite of what Esc means.
+		m.chatQueue = nil
+		m.msg = fmt.Sprintf(m.t("chat.stopped_queue"), n)
+	} else {
+		m.msg = m.t("chat.stopped")
+	}
 	m.saveChatThread()
 	m.rebuildChatRows()
-	m.msg = m.t("chat.stopped")
 	return nil
 }
 

@@ -223,17 +223,25 @@ func TestHandleChatTypingAndSubmitGuard(t *testing.T) {
 	if string(m.chatIn) != "hi there" {
 		t.Fatalf("input = %q", string(m.chatIn))
 	}
-	m.chatBusy = true // stream running: enter must not submit
+	m.chatBusy = true // stream running: enter queues instead of submitting
 	m.chatIn = []rune("second")
 	m.handleChat(keyPair(tea.KeyPressMsg{Code: tea.KeyEnter}))
-	if len(m.chatMsgs) != 0 || m.chatIn == nil {
-		t.Fatalf("busy submit must be ignored; msgs=%d input=%v", len(m.chatMsgs), m.chatIn)
+	if len(m.chatMsgs) != 0 {
+		t.Fatalf("busy submit must not reach the transcript; msgs=%d", len(m.chatMsgs))
+	}
+	if len(m.chatQueue) != 1 || m.chatQueue[0] != "second" || m.chatIn != nil {
+		t.Fatalf("busy submit must queue the text; queue=%v input=%v", m.chatQueue, m.chatIn)
 	}
 	m.chatBusy = false
 	m.chatModel = "test-model" // pretend ollama resolved a model
+	m.ai = &fakeProvider{}
+	// Enter on an empty input sends the queued message.
 	m.handleChat(keyPair(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	if len(m.chatMsgs) != 1 || m.chatMsgs[0].Role != "user" || m.chatMsgs[0].Content != "second" {
 		t.Fatalf("msgs = %+v", m.chatMsgs)
+	}
+	if len(m.chatQueue) != 0 {
+		t.Fatalf("queue must be empty after sending, got %v", m.chatQueue)
 	}
 	if !m.chatBusy || len(m.chatRows) == 0 {
 		t.Fatal("submit should start streaming state")

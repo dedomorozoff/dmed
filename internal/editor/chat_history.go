@@ -140,6 +140,7 @@ func (m *Model) resetChatConversation() {
 	m.chatReply = ""
 	m.chatErr = ""
 	m.chatBusy = false
+	m.chatQueue = nil
 	m.chatToolRound = 0
 	m.chatIn = nil
 	m.chatScroll = 0
