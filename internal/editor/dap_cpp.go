@@ -130,6 +130,23 @@ func isGDBAdapter(path string) bool {
 	return false
 }
 
+// isDlvAdapter reports whether the adapter is Delve. Delve debugs Go only;
+// a C/C++ file that still resolves to it means [debug] was pinned by hand (or
+// auto_detect is off), and the session would fail deep inside dlv.
+func isDlvAdapter(path string) bool {
+	switch strings.ToLower(filepath.Base(path)) {
+	case "dlv", "dlv.exe":
+		return true
+	}
+	return false
+}
+
+// dapCppDlvError explains the pinned-Delve case in the terms of the config
+// keys the user has to change.
+func dapCppDlvError(src string) error {
+	return fmt.Errorf("debug: [debug] still points at Delve, which cannot debug C/C++ (%s) — set adapter_cmd = gdb with adapter_mode = stdio (the -q -i dap flags are added for you), point it at lldb-dap, or delete the [debug] section to let auto-detect choose", filepath.Base(src))
+}
+
 // dapCppAdapterError explains why a C/C++ session could not start when no
 // adapter was found at preset time.
 func dapCppAdapterError() error {

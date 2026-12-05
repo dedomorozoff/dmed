@@ -414,15 +414,21 @@ func (m *Model) dapStartCmd() tea.Cmd {
 	if dc.LaunchRequest == "attach" {
 		hasBuild = false
 	}
-	if hasBuild {
-		// A cmake build can take a while; say what the wait is for.
-		m.msg = "debug: building"
-	}
 	// In connect/dbgp mode adapter_args is the endpoint address, not CLI
 	// arguments for an adapter process, so skip the Delve/stdio splitting.
 	cmdAdapter, adapterArgs := adapter, []string(nil)
 	if !isConnect && !isDBGP {
 		cmdAdapter, adapterArgs = dapAdapterCommand(adapter, dc.AdapterArgs)
+	}
+	if cppSrc != "" && isDlvAdapter(cmdAdapter) {
+		// Fail before the build: compiling a program that no adapter here can
+		// run only wastes the user's time.
+		errPinned := dapCppDlvError(cppSrc)
+		return func() tea.Msg { return dapStartMsg{gen: m.dapGen, err: errPinned} }
+	}
+	if hasBuild {
+		// A cmake build can take a while; say what the wait is for.
+		m.msg = "debug: building"
 	}
 	root := m.baseDir()
 	if p := m.dapProgram(); p != "" {
@@ -922,6 +928,10 @@ func (m *Model) startDebugging() tea.Cmd {
 	bumpGen(&m.dapGen)
 	m.dapRunState = dapLaunch
 	m.dapBusy = true
+	// Open the panel with the session, not only when the debuggee stops: F5 on
+	// a program with no breakpoint used to show nothing but a status line,
+	// which reads as "the debugger did not start".
+	m.dapOpen = true
 	if dc, ok := m.dapLangPreset(); ok {
 		m.dapDeduced = &dc
 	}

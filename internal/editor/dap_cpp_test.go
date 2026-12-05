@@ -201,6 +201,23 @@ func TestDapAdapterCommandGdb(t *testing.T) {
 	}
 }
 
+func TestDapCppPinnedDelveIsRefused(t *testing.T) {
+	// A C file plus a pinned Delve adapter is the one mismatch a preset cannot
+	// fix by itself: the error has to name the config keys, not fail inside dlv.
+	if !isDlvAdapter(`C:\tools\dlv.exe`) || !isDlvAdapter("dlv") {
+		t.Fatal("isDlvAdapter must recognise dlv and dlv.exe")
+	}
+	if isDlvAdapter("gdb") || isDlvAdapter("lldb-dap") {
+		t.Fatal("isDlvAdapter must not claim other adapters")
+	}
+	err := dapCppDlvError(filepath.Join("proj", "main.c"))
+	for _, want := range []string{"main.c", "adapter_cmd", "gdb", "adapter_mode"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q must mention %q", err, want)
+		}
+	}
+}
+
 func TestDapLangPresetCpp(t *testing.T) {
 	for _, name := range []string{"main.c", "main.cpp", "main.cc", "main.cxx"} {
 		m := newEditorWithFile(t, name, "int main(void){return 0;}\n")
