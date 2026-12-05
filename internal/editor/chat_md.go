@@ -23,6 +23,11 @@ var (
 // panel edge and every transcript row.
 const chatBodyPad = 1
 
+// chatAIBarWidth is the gutter an assistant row gives to its speaker bar: the
+// bar itself and the gap after it. The text is wrapped two columns narrower, so
+// the bar never steals characters from a line.
+const chatAIBarWidth = 2
+
 // mdSeg is one styled span of a chat row. Rows carry segments instead of a
 // single pre-rendered string so the panel can pad and wrap them without
 // counting ANSI escape bytes as visible width.
@@ -31,12 +36,24 @@ type mdSeg struct {
 	style lipgloss.Style
 }
 
-// addAIRows renders one assistant message as markdown-aware chat rows.
+// chatAIBarKind reports whether a row is part of an assistant answer, and so
+// carries the speaker bar in the panel's left gutter.
+func chatAIBarKind(kind string) bool {
+	switch kind {
+	case "ai", "ai-code", "ai-head", "ai-quote":
+		return true
+	}
+	return false
+}
+
+// addAIRows renders one assistant message as markdown-aware chat rows. The
+// speaker is marked by the colour bar the panel paints in the left gutter, not
+// by a label row: a label per message read as a log header as often as a name.
 func (m Model) addAIRows(rows *[]chatRow, content string) {
 	add := func(kind, text string) { *rows = append(*rows, chatRow{kind: kind, text: text}) }
 	addRich := func(kind string, segs []mdSeg) { *rows = append(*rows, chatRow{kind: kind, rich: segs}) }
-	add("label-ai", " ai")
-	m.mdRows(content, m.chatInnerWidth(), addRich, add)
+	// Two columns go to the bar and its gap, so the text wraps inside them.
+	m.mdRows(content, max(1, m.chatInnerWidth()-chatAIBarWidth), addRich, add)
 	add("hint", "")
 }
 

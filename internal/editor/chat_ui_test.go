@@ -145,3 +145,55 @@ func TestChatUserBubbleRightAligned(t *testing.T) {
 		t.Fatal("user message row not found in the panel")
 	}
 }
+
+// TestChatUserBubbleDrawsItsBorder: the bubble is a drawn box, not just a
+// background colour — a dark terminal without a visible tint still reads it as
+// one message rather than a floating line under a "you" label.
+func TestChatUserBubbleDrawsItsBorder(t *testing.T) {
+	m := New()
+	m.width = 100
+	m.height = 30
+	m.chatMsgs = []ai.Message{{Role: "user", Content: "hi"}}
+	m.rebuildChatRows()
+
+	panel := stripANSI(strings.Join(m.chatPanel(20), "\n"))
+	for _, want := range []string{m.g.boxTL, m.g.boxBL, m.g.vline} {
+		if !strings.Contains(panel, want) {
+			t.Fatalf("bubble must draw %q, got:\n%s", want, panel)
+		}
+	}
+	if n := strings.Count(panel, m.g.boxTL); n != 1 {
+		t.Fatalf("one message, one top rule; got %d:\n%s", n, panel)
+	}
+	if strings.Contains(panel, " you") {
+		t.Fatalf("the label row is what the bubble replaced, got:\n%s", panel)
+	}
+}
+
+// TestChatAssistantRowsCarryTheSpeakerBar: an answer is marked by the coloured
+// gutter bar instead of a per-message "ai" label row.
+func TestChatAssistantRowsCarryTheSpeakerBar(t *testing.T) {
+	m := New()
+	m.width = 100
+	m.height = 30
+	m.chatMsgs = []ai.Message{{Role: "assistant", Content: "first paragraph\n\nsecond paragraph"}}
+	m.rebuildChatRows()
+
+	seen := 0
+	for _, row := range m.chatPanel(20) {
+		plain := stripANSI(row)
+		if !strings.Contains(plain, "paragraph") {
+			continue
+		}
+		seen++
+		if !strings.HasPrefix(plain, " "+m.g.chatBar+" ") {
+			t.Fatalf("assistant row must start with the speaker bar, got %q", plain)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("both paragraphs must be painted, seen %d", seen)
+	}
+	if strings.Contains(stripANSI(strings.Join(m.chatPanel(20), "\n")), " ai") {
+		t.Fatal("the ai label row must be gone")
+	}
+}

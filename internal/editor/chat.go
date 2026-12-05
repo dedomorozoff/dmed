@@ -44,15 +44,23 @@ var (
 	chatTodoDoneStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("242"))
 	chatNoticeStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("179"))
 	chatUserBubbleStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Background(lipgloss.Color("236"))
+	chatAIBarStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("61"))
+	chatUserBorderStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("243"))
 	chatScrollThumbStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("61"))
 	chatBtnStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Background(lipgloss.Color("240"))
 	chatSelStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Background(lipgloss.Color("61"))
 )
 
 type chatRow struct {
-	kind string // "label-you" | "user" | "label-ai" | "ai" | "ai-code" | "ai-head" | "ai-quote" | "tool" | "label-todo" | "todo" | "todo-done" | "notice" | "hint" | "err"
+	// kind is "user-top" | "user" | "user-bot" | "ai" | "ai-code" | "ai-head" |
+	// "ai-quote" | "tool" | "label-tool" | "label-todo" | "todo" | "todo-done" |
+	// "notice" | "hint" | "err"
+	kind string
 	text string
 	rich []mdSeg
+	// w is the bubble width of a user row: the inner text width without the
+	// border, so the top and bottom rules of one message match its lines.
+	w int
 }
 
 type chatEvent struct {
@@ -1322,18 +1330,10 @@ func (m *Model) rebuildChatRows() {
 	rows := make([]chatRow, 0, 64)
 	add := func(kind, text string) { rows = append(rows, chatRow{kind: kind, text: text}) }
 
-	addText := func(label, labelKind, textKind, content string) {
-		add(labelKind, label)
-		for _, l := range wrapRunes(content, inner) {
-			add(textKind, l)
-		}
-		add("hint", "")
-	}
-
 	for _, msg := range m.chatMsgs {
 		switch msg.Role {
 		case "user":
-			addText(" you", "label-you", "user", msg.Content)
+			m.addUserRows(&rows, msg.Content, inner)
 		case "tool":
 			m.addToolResultRow(&rows, add, msg, inner)
 		case "assistant":
@@ -1392,6 +1392,32 @@ func (m *Model) rebuildChatRows() {
 
 // addToolResultRow renders a tool result as a compact card instead of dumping
 // the raw output (which is still sent to the model as context).
+// addUserRows renders a user message as a right-aligned bubble: a rounded
+// border, the wrapped text, a closing rule — all the same width, so one message
+// reads as one block instead of a label followed by a floating line.
+func (m Model) addUserRows(rows *[]chatRow, content string, inner int) {
+	textW := inner - 8 // border (4) plus a margin on both sides
+	if textW < 8 {
+		textW = 8
+	}
+	lines := wrapRunes(strings.TrimSpace(content), textW)
+	width := 0
+	for _, l := range lines {
+		if n := len([]rune(l)); n > width {
+			width = n
+		}
+	}
+	if width < 1 {
+		width = 1
+	}
+	*rows = append(*rows, chatRow{kind: "user-top", w: width})
+	for _, l := range lines {
+		*rows = append(*rows, chatRow{kind: "user", text: l, w: width})
+	}
+	*rows = append(*rows, chatRow{kind: "user-bot", w: width})
+	*rows = append(*rows, chatRow{kind: "hint"})
+}
+
 func (m Model) addToolResultRow(rows *[]chatRow, add func(string, string), msg ai.Message, inner int) {
 	add("label-tool", " "+msg.ToolName)
 	for _, l := range m.compactLines(msg.Content, inner, 6) {

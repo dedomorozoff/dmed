@@ -377,14 +377,14 @@ func TestRebuildChatRowsEmptyStateAndTurns(t *testing.T) {
 	for _, r := range m.chatRows {
 		kinds = append(kinds, r.kind)
 	}
-	hasLabel := false
+	hasBar := false
 	for _, k := range kinds {
-		if k == "label-ai" {
-			hasLabel = true
+		if k == "ai" {
+			hasBar = true
 		}
 	}
-	if !hasLabel {
-		t.Fatalf("want ai label among %v", kinds)
+	if !hasBar {
+		t.Fatalf("want an assistant row among %v", kinds)
 	}
 }
 

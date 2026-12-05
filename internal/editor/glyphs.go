@@ -17,6 +17,11 @@ import (
 type glyphSet struct {
 	vline      string // │         continuous vertical rule (splits, diff view)
 	hline      string // ─         horizontal rule (pane separator, git header)
+	boxTL      string // ╭         chat bubble: top left corner
+	boxTR      string // ╮         chat bubble: top right corner
+	boxBL      string // ╰         chat bubble: bottom left corner
+	boxBR      string // ╯         chat bubble: bottom right corner
+	chatBar    string // ▌         chat: the assistant's speaker bar
 	tee        string // ├         tree branch to a deeper level
 	corner     string // └         tree branch to the last child
 	expand     string // ▸         collapsed folder / variable
@@ -50,6 +55,11 @@ type glyphSet struct {
 var unicodeGlyphs = glyphSet{
 	vline:      "│",
 	hline:      "─",
+	boxTL:      "╭",
+	boxTR:      "╮",
+	boxBL:      "╰",
+	boxBR:      "╯",
+	chatBar:    "▌",
 	tee:        "├",
 	corner:     "└",
 	expand:     "▸",
@@ -83,6 +93,11 @@ var unicodeGlyphs = glyphSet{
 var asciiGlyphs = glyphSet{
 	vline:      "|",
 	hline:      "-",
+	boxTL:      "+",
+	boxTR:      "+",
+	boxBL:      "+",
+	boxBR:      "+",
+	chatBar:    "|",
 	tee:        "|",
 	corner:     "\\",
 	expand:     ">",

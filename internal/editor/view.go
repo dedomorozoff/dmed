@@ -1791,7 +1791,8 @@ func (m Model) chatPanel(h int) []string {
 			} else {
 				line = st.Render(m.chatRows[i].text)
 			}
-			if m.chatSelActive && m.chatRows[i].kind != "user" {
+			if m.chatSelActive && m.chatRows[i].kind != "user" &&
+				m.chatRows[i].kind != "user-top" && m.chatRows[i].kind != "user-bot" {
 				// A selected row renders as plain text with the covered range
 				// highlighted; styled segments give way for the duration.
 				// User rows handle their own highlight inside the bubble.
@@ -1802,22 +1803,45 @@ func (m Model) chatPanel(h int) []string {
 						st.Render(string(plain[c1:]))
 				}
 			}
-			if m.chatRows[i].kind == "user" {
-				// Chat look: user messages sit in a right-aligned bubble; the
-				// selection highlights inside the bubble, keeping alignment.
-				bubbleRunes := []rune(" " + strings.TrimSpace(m.chatRows[i].text) + " ")
-				bubble := chatUserBubbleStyle.Render(string(bubbleRunes))
+			row := m.chatRows[i]
+			switch row.kind {
+			case "user-top", "user-bot":
+				left, right := m.g.boxTL, m.g.boxTR
+				if row.kind == "user-bot" {
+					left, right = m.g.boxBL, m.g.boxBR
+				}
+				rule := chatUserBorderStyle.Render(left + strings.Repeat(m.g.hline, row.w+2) + right)
+				body = strings.Repeat(" ", max(0, w-1-lipgloss.Width(rule))) + rule
+			case "user":
+				// Chat look: the message is a right-aligned bubble with a drawn
+				// border, so it reads as a block even where a background colour
+				// is invisible. The selection highlights inside the bubble.
+				mid := append([]rune{' '}, []rune(row.text)...)
+				for len(mid) < row.w+1 {
+					mid = append(mid, ' ')
+				}
+				mid = append(mid, ' ')
+				text := chatUserBubbleStyle.Render(string(mid))
 				if m.chatSelActive {
-					if c0, c1, ok := m.chatSelRange(i, len(bubbleRunes)); ok {
-						bubble = chatUserBubbleStyle.Render(string(bubbleRunes[:c0])) +
-							chatSelStyle.Render(string(bubbleRunes[c0:c1])) +
-							chatUserBubbleStyle.Render(string(bubbleRunes[c1:]))
+					if c0, c1, ok := m.chatSelRange(i, len(mid)); ok {
+						text = chatUserBubbleStyle.Render(string(mid[:c0])) +
+							chatSelStyle.Render(string(mid[c0:c1])) +
+							chatUserBubbleStyle.Render(string(mid[c1:]))
 					}
 				}
-				body = strings.Repeat(" ", max(0, w-1-len(bubbleRunes))) + bubble
-			} else {
-				body = strings.Repeat(" ", chatBodyPad) + line +
-					strings.Repeat(" ", max(0, w-1-chatBodyPad-lipgloss.Width(line)))
+				box := chatUserBorderStyle.Render(m.g.vline) + text + chatUserBorderStyle.Render(m.g.vline)
+				body = strings.Repeat(" ", max(0, w-1-(row.w+4))) + box
+			default:
+				if chatAIBarKind(row.kind) {
+					// The assistant speaks from a coloured gutter bar rather than
+					// under a per-message label row.
+					bar := chatAIBarStyle.Render(m.g.chatBar) + " "
+					body = strings.Repeat(" ", chatBodyPad) + bar + line +
+						strings.Repeat(" ", max(0, w-1-chatBodyPad-chatAIBarWidth-lipgloss.Width(line)))
+				} else {
+					body = strings.Repeat(" ", chatBodyPad) + line +
+						strings.Repeat(" ", max(0, w-1-chatBodyPad-lipgloss.Width(line)))
+				}
 			}
 		}
 		rows = append(rows, body+sbCell(i-start))

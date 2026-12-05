@@ -85,10 +85,17 @@ func (m Model) chatSelHit(y, x int) (int, int, bool) {
 	plainW := len([]rune(chatRowPlain(r)))
 	local := x - (m.width - m.rightRailWidth())
 	col := local - chatBodyPad
-	if r.kind == "user" {
-		// bubble = " " + text + " " right-aligned one column clear of the
-		// scrollbar, so the text begins at w - plainW - 2.
-		col = local - (m.chatPanelWidth() - plainW - 2)
+	switch {
+	case r.kind == "user-top" || r.kind == "user-bot":
+		return 0, 0, false // the bubble's rules carry no text
+	case r.kind == "user":
+		// The bubble is a border, one space of padding, the text and the same
+		// padding and border, right-aligned one column clear of the scrollbar:
+		// the text starts at w - r.w - 3.
+		col = local - (m.chatPanelWidth() - r.w - 3)
+	case chatAIBarKind(r.kind):
+		// Assistant rows spend the gutter on the speaker bar.
+		col = local - chatBodyPad - chatAIBarWidth
 	}
 	if col < 0 {
 		col = 0

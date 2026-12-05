@@ -17,6 +17,11 @@ func TestGlyphSetsSingleWidth(t *testing.T) {
 		for field, glyph := range map[string]string{
 			"vline":      g.vline,
 			"hline":      g.hline,
+			"boxTL":      g.boxTL,
+			"boxTR":      g.boxTR,
+			"boxBL":      g.boxBL,
+			"boxBR":      g.boxBR,
+			"chatBar":    g.chatBar,
 			"tee":        g.tee,
 			"corner":     g.corner,
 			"expand":     g.expand,

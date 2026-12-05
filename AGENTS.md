@@ -237,7 +237,12 @@ The code is split into focused internal packages:
   (`chatQueue`, capped, drained by `chatQueueNext` from the Done handler) instead
   of dropping it, so a follow-up typed ahead of the answer starts the next turn by
   itself; `Esc` stops the turn and drops the queue, because a message meant to
-  build on a stopped answer is not what the user asked for), `chat_slash.go` (slash commands: `/name args` expands a template
+  build on a stopped answer is not what the user asked for. The transcript is a
+  chat, not a log: a user message is a bordered bubble the panel draws from the
+  row's `w` (inner width, so the rules and the lines agree) and the assistant
+  speaks from a coloured gutter bar, so both speaker marks are row *kinds* — the
+  mouse and the clipboard still map a row to its text, never to a label),
+  `chat_slash.go` (slash commands: `/name args` expands a template
   before submit — project `.dmed/templates` beats `~/.dmed/templates` beats the
   built-ins, scanned at submit because templates are edited in the very editor
   that reads them; a first `# ` line is the description and never ships;

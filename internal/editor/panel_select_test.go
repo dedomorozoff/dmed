@@ -123,16 +123,16 @@ func TestChatSelHitMapsUserBubble(t *testing.T) {
 
 	w := m.chatPanelWidth()
 	panelX := m.width - m.rightRailWidth()
-	// The bubble row sits at screen row 3 (1 tab bar + header + label). The bubble
-	// is " hello " right-aligned: leading space at local w-8, text at
-	// w-7..w-3, trailing space at w-2, scrollbar column at w-1.
-	if _, col, ok := m.chatSelHit(3, panelX+w-8); !ok || col != 0 {
+	// The bubble row sits at screen row 3 (1 tab bar + header + top rule). The
+	// bubble is "│ hello │" right-aligned: border at w-10, pad at w-9, text at
+	// w-8..w-4, pad at w-3, border at w-2, scrollbar at w-1.
+	if _, col, ok := m.chatSelHit(3, panelX+w-9); !ok || col != 0 {
 		t.Fatalf("bubble leading space maps to col %d (ok=%v), want 0", col, ok)
 	}
-	if _, col, ok := m.chatSelHit(3, panelX+w-3); !ok || col != 4 {
+	if _, col, ok := m.chatSelHit(3, panelX+w-4); !ok || col != 4 {
 		t.Fatalf("last text rune maps to col %d (ok=%v), want 4", col, ok)
 	}
-	if _, col, ok := m.chatSelHit(3, panelX+w-2); !ok || col != 5 {
+	if _, col, ok := m.chatSelHit(3, panelX+w-3); !ok || col != 5 {
 		t.Fatalf("bubble trailing space maps to col %d (ok=%v), want 5", col, ok)
 	}
 }
