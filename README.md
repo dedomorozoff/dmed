@@ -467,18 +467,18 @@ re-tokenized to recolour it.
 - [Plugins (Lua)](docs/PLUGINS.md) — write keybindings, palette commands, events
 - [Autocompletion & LSP](docs/AUTOCOMPLETION.md) — completion popup + language servers
 - [M4 Agents](docs/M4-AGENTS.md) — background agent tasks, queue, diff-review apply
-- [ROADMAP.md](ROADMAP.md) — milestones, features and their design notes
+- [ROADMAP.md](ROADMAP.md) — design notes: why each feature is built the way it is
 - [docs/RELEASE-v0.10.0.md](docs/RELEASE-v0.10.0.md) — the latest release notes
 
 ## Known Limitations
 
 Worth knowing before you file a bug:
 
-- **Keybindings are verified in real terminals, not by CI.** Automated harnesses lose most Ctrl-chords and break F-key sequences, so the binding table is checked manually (Windows Terminal / mintty). dmed keeps a Windows-native binary, not a cygwin one — msys/pty follow the usual windows caveats.
+- **Keybindings are checked in a real terminal, and the harness covers the rest.** `make tui` presses chords into the built binary and reads the painted frame back, F-keys included; what a pty cannot carry — `Alt+…` and `Ctrl+Alt+…` chords, and the look of a theme — is verified by hand (Windows Terminal / mintty). dmed keeps a Windows-native binary, not a cygwin one — msys/pty follow the usual windows caveats.
 - **The default AI provider is a public keyless service (Pollinations).** Prompts and code leave the machine out of the box; prefer local by picking `Ollama (local)` in `Ctrl+P → AI: Preferences...`, and/or set `free_fallback = false`. The free tier is rate-limited (roughly one request per 15 s).
 - **`web_search` is off by default** — it is the only tool that reaches outside the workspace; enable it deliberately and watch the budget.
 - **Small local models pick tools worse as the list grows.** Trim the surface with `tools_enabled` (whitelist) or `tools_disabled` (blacklist); the names accept common aliases (`read_file`, `grep`, `run_command`, `write_file`, `edit_file`).
-- There is no automated TUI test — the editor is verified by hand for interactive flows; the core (buffer, rope, applier, providers, git, debug clients) is unit-tested. The real-interpreter debug tests (`TestRealXdebugSession`, real Delve) skip when the engine is absent and generate their own scripts in `t.TempDir()`.
+- **The TUI is tested in a real pty, not every flow is.** `tests/tui` spawns the built binary in a pseudo-terminal, types, saves and asserts on frames and files (CI runs it on Linux and Windows); the parts a pty cannot express stay manual. The core (buffer, rope, applier, providers, git, debug clients) is unit-tested. The real-interpreter debug tests (`TestRealXdebugSession`, real Delve) skip when the engine is absent and generate their own scripts in `t.TempDir()`.
 
 ## Architecture
 
@@ -507,24 +507,13 @@ internal/websearch/  opt-in DuckDuckGo search for WEB_SEARCH
 internal/session/    save/restore of open files across restarts
 internal/terminal/   persistent built-in terminal (ConPTY/PTY + ANSI)
 internal/ptyterm/    low-level pty plumbing behind the terminal
+internal/keyseq/     binding name -> the bytes a terminal sends for it
+internal/execscript/ the dmed --exec script: parser, pty driver, screenshots
+internal/mcp/        MCP client (stdio JSON-RPC) for external tool servers
+internal/run/        project tasks: detect, stream, stop, file:line parsing
 internal/debug/      panic-capture reporting for background goroutines
 main.go              CLI entry point
 ```
-
-## Roadmap
-
-| Milestone | Status |
-|-----------|--------|
-| M0 — Editor skeleton | ✅ Done |
-| M1 — Multi-file, tabs, splits, finder, tree, move lines | ✅ Done |
-| M2 — fsnotify, git gutter, event bus | ✅ Done |
-| M3 — AI chat, inline rewrite, OpenAI-compatible providers | ✅ Done |
-| M4 — Background agents (multi-file tasks, task queue) | ✅ Done |
-| M5 — LSP, terminal, plugins, sessions, config | ✅ Done |
-| M6 — AI onboarding (provider presets, setup wizard) | ✅ Done |
-| M7 — Debugging (DAP/Delve + generic adapters) | ✅ Done |
-
-Post-milestone work (SQLite browser, picture preview, Tree-panel width, LSP formatting, agent undo) is tracked in [ROADMAP.md](ROADMAP.md) together with the design rationale.
 
 ## License
 
