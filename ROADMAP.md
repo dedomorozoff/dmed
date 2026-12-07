@@ -1242,6 +1242,142 @@ loop — edit → run → read the failure → jump to the line.
 - [x] Docs: README and the man page for the shipped-but-undocumented LSP extras
       (hover, references, outline, diagnostic walk) and for Run.
 
+## Post-M15 strategy (proposed 2026-12-07)
+
+A four-phase proposal, kept here so the next milestone is chosen rather than
+remembered. Items the tree already answers are checked with the reason: the
+point of writing them down is not to plan the same work twice.
+
+### Phase 1 — trust, stability, security
+
+- [ ] **Model-level screen tests (`teatest`)** next to the pty harness.
+      `tests/tui` already asserts real frames through `vt10x`, but it needs a
+      built binary and a pty; `teatest` would give golden screens for the model
+      without either, and a capability matrix (Kitty keyboard protocol,
+      `xterm-256color`, tmux/screen) that a pty cannot fake.
+- [ ] **First-run AI consent.** Partly here: `free_fallback`, the `CLOUD`
+      badge the chat header shows while the keyless provider is in use, the
+      wizard's warning and `Unconfigured()`. Missing is the one question on
+      first launch (local / own key / public demo) and a boundary marker that
+      stays on the status bar, not just in the chat panel.
+- [x] **Deterministic diff and undo.** `agent.Applier` validates every
+      `Change.Orig` against the bytes on disk, refuses the whole series when one
+      moved, applies all-or-nothing with rollback, and `undoLastAgentApply`
+      reverts the commit refuse-first (a file edited after the apply aborts it).
+- [ ] **Fuzz the model** (`make chaos`): a seeded stream of keys, clicks,
+      resizes and palette commands replayed against the editor, each crash
+      written as a seed + event log that reproduces it. Run against the model,
+      not a pty, so no Docker sandbox is needed; `CapturePanicReport` already
+      keeps the panic and the stack.
+
+### Phase 2 — AI + runtime integration
+
+- [ ] **`Debug: Ask AI about current state`.** Bundle the stopped frame, the
+      locals from the DAP session and the surrounding source into the prompt, and
+      let the answer come back as a normal, reviewed change. This is the one
+      feature no standalone agent can copy: it needs the debugger in the same
+      process as the buffers.
+- [ ] **Self-healing loop.** Feed LSP diagnostics and the last run's exit code
+      back as a verification step before a diff is presented, so the agent can
+      correct its own compile error instead of handing it to the human.
+- [x] **MCP client.** `internal/mcp` speaks stdio JSON-RPC (newline framing),
+      `[ai] mcp.<name>` attaches servers, calls park for a human y/n, plan mode
+      drops `mcp_` names. Missing: the SSE transport.
+- [ ] **`dmed --exec "..."` and `--listen`** — a scripted driver for the real
+      editor: `key ctrl+p`, `type x`, `exec "File: Save"`, `screenshot file`,
+      `wait-for text`, `debug file.json`. Today an agent can propose a diff but
+      cannot press a key and look at the screen; `tests/tui` drives a pty from
+      Go, which is a test seam, not an interface. The command names already
+      exist (`--dump-keys actions`), so a script names a command, not a
+      keystroke. This is the single item on the list that is about us rather
+      than about a competitor.
+
+### Phase 3 — the bare server
+
+- [ ] **`dmed ssh user@host`** — detect the remote OS/arch, upload the matching
+      static binary if it is not there, launch it, and carry `.dmed.conf` and the
+      AI settings over the session instead of writing secrets to the remote disk.
+- [ ] **Server-side viewers**, zero-dependency: `.jsonl`/`.ndjson` with a level
+      and key filter, `.csv`/`.tsv` with column filtering and sorting, and a
+      read-only hex view. The SQLite browser is the shape to copy.
+- [ ] **Listening ports & processes** (pure-Go `/proc` on Linux) as a palette
+      command, so `launch_request = attach` has a PID to point at.
+
+### Phase 4 — ergonomics without bloat
+
+- [ ] **Signature help** — `textDocument/signatureHelp` on `(` and after a `,`,
+      the parameter list in a one-line popup above the caret. The client, the
+      trigger rule and the popup shape all exist (`hover`, `completion`).
+- [ ] **Range formatting and format on save** — a selection goes through
+      `textDocument/rangeFormatting`, and `[editor] format_on_save` runs the
+      document formatter on `Ctrl+S` the way an agent's proposal already gets
+      its `.editorconfig` policy.
+- [ ] **Inline diagnostic squiggles** — the gutter marks and the problems panel
+      are there; the underline in the line is not, and it is what makes a typo
+      visible without looking left.
+- [ ] **LSP server stderr** — a server that starts and dies is silent today;
+      only a *missing* one gets an install hint. Log the command and stderr per
+      server (`lsp:<name>`) and let the status bar open that log.
+- [ ] **`dmed file:line[:col]`** — one parse of an argument, so a `go test`
+      failure or a CI log row opens where it points without the finder.
+- [ ] **Include/exclude globs in Find in Project** — the walk already has a
+      skip list and `globMayContain`; a pattern fields pair is the cheap version
+      of `rg -g`.
+- [ ] **An outline without a language server** — Go (and Markdown) from a
+      built-in scan, because a bare server is exactly where `gopls` is not.
+- [ ] **Breadcrumbs** (`file > struct > method`) from the document symbols the
+      outline already fetches. A "Jump to Symbol in Workspace" already exists as
+      `Ctrl+Alt+T`; `Ctrl+Shift+O` is taken by take-ours in merge conflicts, so a
+      second chord would have to be chosen deliberately.
+- [ ] **`dmed doctor`** — one CLI command that reports terminal colour/key
+      support, the LSP servers and DAP adapters it can find (`dlv`, `lldb-dap`,
+      `debugpy`, `gdb`), and whether the configured AI endpoint answers.
+
+### Sibling check: `eugenioenko/ttt` (2026-12-07)
+
+ttt is the closest peer: one Go binary, Chroma, an LSP client, a Lua plugin
+host, a diff-based renderer, a VS Code-in-the-terminal shape — and, by its own
+README, two prerequisites we exist to delete (`git`, `ripgrep`). It has no
+debugger and no AI in the editor; that is the half of the product we lead.
+What it has that we do not, and what each gap is worth:
+
+| Feature | ttt | dmEd today | Verdict |
+|---|---|---|---|
+| Signature help | on `(` and `,` | nothing — `textDocument/signatureHelp` is not called | take |
+| Range formatting, format on save | LSP or an external formatter | document formatting only (`Ctrl+Alt+F`) | take |
+| Inline diagnostic squiggles | curly underline in the line | gutter marks, problems panel, `Alt+E` walk | take |
+| LSP server stderr and state | status glyph, `lsp:<server>` output panel | install hint for a *missing* server; a server that dies is silent | take |
+| Search include/exclude globs | two glob fields beside the query | query only (smart case + regex) | take |
+| Open at a position from the shell | `ttt file.go:42:5`, several folders, `--workspace` | `dmed [dir \| files...]` | take the `:line[:col]` |
+| Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `tests/tui` drives a pty from Go; no interface an agent can use | take — strategic |
+| Fuzz harness | random keys/mouse/resize on a simulated screen, replayable seeds, Docker-gated | none | take |
+| Outline without a server | LSP symbols, Go/Markdown fallback | `Ctrl+Alt+O` and `Ctrl+Alt+T`, both LSP-only | take the fallback |
+| Plugin install from a git URL, per-capability approval | both | a store over one repo listing, no approval | take the install; the approval once a stranger's plugin is one keypress away |
+| Multi-root workspace (`.ttt` file) | yes | one root, sessions restore tabs | later — every path in the editor assumes one root |
+| GitHub PR review | `ttt <pr-url>`: commit walk, live diff | none | later, but a milestone of its own |
+| Terminal tabs | `Ctrl+K T`, vertical strip | one persistent shell | later |
+| Tab pin-on-reclick, drag reorder, right-click menu | yes | click, MRU cycle, close | skip — `Ctrl+Tab` and the finder answer it without a mouse |
+| Menu bar, nerd-font icons, JSON themes (88), settings form, welcome page | yes | palette, cheatsheet, `[theme]`, `.dmed.conf` | skip — each costs the ASCII fallback or a second place to configure one thing |
+
+What that says about our own list, in order of what waiting costs:
+
+1. **`--exec`/`--listen` is about us, not about ttt.** The pitch is that agents
+   are first-class participants, and an agent still cannot open the editor,
+   press a chord, read the screen and assert. `--dump-keys actions` already
+   prints the command names a script would use.
+2. **The LSP gaps are the cheapest parity.** Signature help, range formatting,
+   format-on-save and inline squiggles each close a daily friction against a
+   client that already has the plumbing.
+3. **The silent server is our bug class, not a feature request.** We already
+   decided a silent key refusal is a failure; a language server that dies
+   without a word is the same thing one layer down.
+
+Not copied, and why: a menu bar and a settings form are a second way to reach
+what the palette already reaches; nerd-font icons break the ASCII fallback we
+promise to conhost and dumb terminals; draggable tab strips are worse in a
+terminal than `Ctrl+Tab`; 88 downloadable themes cannot hold a candle to
+`[theme]` recolouring tokens the highlighter already knows.
+
 ## Tech debt left by the October audit
 
 The 2026-10-01 audit plan (`docs/IMPROVEMENT-PLAN.md`, v0.8.3, rev `1b0c9b3`)

@@ -344,3 +344,13 @@ provider is unreachable, the session switches to Pollinations
 
 Pollinations' anonymous tier is rate-limited to roughly one request per
 15 seconds, so this is a fallback, not a default: useless on a batch.
+
+## After this plan
+
+Items 1–6 are shipped; what remains of the AI tool surface is planned in
+[`ROADMAP.md`](../ROADMAP.md#post-m15-strategy-proposed-2026-12-07), Phase 2:
+feeding the stopped DAP frame into a prompt (`Debug: Ask AI about current
+state`), letting a diff be verified against LSP diagnostics and the last run's
+exit code before it is shown to the human, and `dmed --exec` so an agent can
+drive the editor and check its own work on the screen rather than in a
+provider's JSON.

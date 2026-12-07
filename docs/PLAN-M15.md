@@ -219,3 +219,13 @@ Acceptance for the whole milestone: `make build && make vet && make test`,
 - **Chord collisions**: the resolver already refuses duplicates; the new chords
   are asserted in `keys_test.go`.
 - **LSP latency** on `workspace/symbol`: generation stamp, 2 s cap, 500 rows.
+
+## After M15
+
+This milestone is closed; nothing below it is a remaining task. The next one is
+chosen from [`ROADMAP.md`](../ROADMAP.md#post-m15-strategy-proposed-2026-12-07)
+— the four-phase proposal and the sibling check against `eugenioenko/ttt`.
+Two items that touched this milestone's surface come from there: `dmed
+file:line[:col]` (the run dock's own location parser, one argument) and
+driving the editor from a script (`dmed --exec`), so the run → problems → jump
+loop can be asserted by something that is not a Go test.
