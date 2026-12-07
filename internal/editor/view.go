@@ -212,7 +212,7 @@ func (m Model) contextBottomExtraRows() int {
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
 		m.aiFixReviewMode, m.conflictOpen, m.treeConfirm != "", m.quitConfirm,
 		m.aiCfgOpen, m.promptSave, m.promptOpen,
-		m.searchOpen, m.gotoOpen, m.lspRenameOpen, m.lspAddOpen, m.lspInstallConfirm, m.hoverOpen:
+		m.searchOpen, m.gotoOpen, m.lspRenameOpen, m.lspAddOpen, m.lspInstallConfirm, m.hoverOpen, m.sigOpen:
 		return 1
 	case m.gitInputMode():
 		return 1
@@ -301,6 +301,8 @@ func (m Model) contextBottomRow() string {
 		return m.lspAddLine()
 	} else if m.lspInstallConfirm {
 		return m.lspInstallConfirmLine()
+	} else if m.sigOpen {
+		return m.signatureRow()
 	}
 	return ""
 }

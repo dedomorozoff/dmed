@@ -818,6 +818,143 @@ func (c *Client) Hover(path string, line, col int) (*Hover, error) {
 	return h, nil
 }
 
+// Signature is one overload of a call: the label the server wants printed and
+// the parameters in the order that label names them.
+type Signature struct {
+	Label  string
+	Params []string
+	// Active is the parameter the caret sits in, -1 when the server does not
+	// say. The help-level index is the default; a signature may override it.
+	Active int
+	Doc    string
+}
+
+// SignatureHelp is what the server knows about the call at a position. A nil
+// help means "not inside a call" and is the common answer, not a failure.
+type SignatureHelp struct {
+	Signatures []Signature
+	Active     int // index into Signatures, never out of range
+}
+
+// SignatureHelp asks for the parameter list of the call at a position. trigger
+// is the character that opened the request ("(" or ","), and it rides the
+// wire as the LSP trigger context so a server can answer "not here" without
+// treating the request as an error.
+func (c *Client) SignatureHelp(path string, line, col int, trigger string) (*SignatureHelp, error) {
+	abs, _ := filepath.Abs(path)
+	ctx := map[string]interface{}{"triggerKind": 1} // Invoked
+	if trigger != "" {
+		ctx = map[string]interface{}{"triggerKind": 2, "triggerCharacter": trigger} // TriggerCharacter
+	}
+	res, err := c.call("textDocument/signatureHelp", map[string]interface{}{
+		"textDocument": map[string]interface{}{"uri": pathToURI(abs)},
+		"position": map[string]interface{}{
+			"line":      line,
+			"character": col,
+		},
+		"context": ctx,
+	})
+	if err != nil || len(res) == 0 || string(res) == "null" {
+		return nil, err
+	}
+	return parseSignatureHelp(res)
+}
+
+// parseSignatureHelp reads the reply. It is split out because the shapes a
+// server sends here differ in two places that are easy to get wrong: a
+// parameter label is a string or a [start,end] pair of offsets into the
+// signature label, and activeParameter may sit on the help or on one overload.
+func parseSignatureHelp(res json.RawMessage) (*SignatureHelp, error) {
+	var raw struct {
+		Signatures []struct {
+			Label         string          `json:"label"`
+			Documentation json.RawMessage `json:"documentation"`
+			Parameters    []struct {
+				Label json.RawMessage `json:"label"`
+			} `json:"parameters"`
+			ActiveParameter *int `json:"activeParameter"`
+		} `json:"signatures"`
+		ActiveSignature *int `json:"activeSignature"`
+		ActiveParameter *int `json:"activeParameter"`
+	}
+	if err := json.Unmarshal(res, &raw); err != nil {
+		return nil, err
+	}
+	h := &SignatureHelp{}
+	if raw.ActiveSignature != nil {
+		h.Active = *raw.ActiveSignature
+	}
+	for _, rs := range raw.Signatures {
+		sig := Signature{Label: rs.Label, Active: -1, Doc: markupText(rs.Documentation)}
+		if raw.ActiveParameter != nil {
+			sig.Active = *raw.ActiveParameter
+		}
+		if rs.ActiveParameter != nil {
+			sig.Active = *rs.ActiveParameter
+		}
+		for _, p := range rs.Parameters {
+			if label := paramLabel(p.Label, rs.Label); label != "" {
+				sig.Params = append(sig.Params, label)
+			}
+		}
+		h.Signatures = append(h.Signatures, sig)
+	}
+	if len(h.Signatures) == 0 {
+		return nil, nil
+	}
+	// Clamp rather than trust: an index past the list would make the caller
+	// paint an empty row and call it a signature.
+	if h.Active < 0 || h.Active >= len(h.Signatures) {
+		h.Active = 0
+	}
+	return h, nil
+}
+
+// paramLabel is one parameter's text: either the string the server sent, or
+// the slice of the signature's label the [start,end] offsets name.
+func paramLabel(raw json.RawMessage, sigLabel string) string {
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	var span [2]int
+	if err := json.Unmarshal(raw, &span); err != nil {
+		return ""
+	}
+	runes := []rune(sigLabel)
+	start, end := span[0], span[1]
+	if start < 0 {
+		start = 0
+	}
+	if end > len(runes) {
+		end = len(runes)
+	}
+	if start >= end {
+		return ""
+	}
+	return string(runes[start:end])
+}
+
+// markupText reads the two documentation shapes: a bare string, or a
+// MarkupContent {kind, value}. Anything else is "no documentation", which is
+// what the row then shows.
+func markupText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	var m struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &m); err == nil {
+		return m.Value
+	}
+	return ""
+}
+
 // TextEdit is one replacement inside a document. Positions are 0-based;// StartCol/EndCol are LSP character offsets (UTF-16 code units, see
 // ColToRune) because the protocol says so — convert at application time when
 // the line's runes are available.

@@ -483,6 +483,13 @@ type Model struct {
 	hoverOpen  bool
 	hoverText  []string
 
+	// Signature help: the parameter list of the call the caret is inside, and
+	// the generation stamp that drops a reply the caret has moved past. The
+	// row is painted on the bottom line (signature.go).
+	sigOpen bool
+	sigHelp *lsp.SignatureHelp
+	sigGen  int
+
 	refsOpen  bool
 	refsSel   int
 	refsOff   int
@@ -1795,6 +1802,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.hoverText = msg.lines
 		m.hoverOpen = true
+	case lspSigMsg:
+		if msg.gen != m.sigGen {
+			return m, nil // the caret moved on since the request
+		}
+		if msg.help == nil || len(msg.help.Signatures) == 0 {
+			m.closeSignature()
+			return m, nil
+		}
+		m.sigHelp = msg.help
+		m.sigOpen = true
 	case lspRefsMsg:
 		m.handleRefsMsg(msg)
 	case lspOutlineMsg:

@@ -59,6 +59,9 @@ func (m *Model) setActiveTab(idx int) {
 	if idx < 0 || idx >= len(m.tabs) {
 		return
 	}
+	// The parameter list belongs to the call in the tab that asked for it; a
+	// focus change is not a keystroke, so nothing else would clear it.
+	m.closeSignature()
 	c := m.curPane()
 	if c.tabIdx != idx {
 		c.recent = recordRecent(c.recent, c.tabIdx)

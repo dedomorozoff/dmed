@@ -1095,8 +1095,15 @@ func (m *Model) typingFallback(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	m.msg = ""
 	// Completion pops on every keystroke; the ghost waits for the typing to
-	// settle — both clocks restart together, one Batch.
-	return tea.Batch(m.triggerCompletion(false), m.scheduleGhost())
+	// settle. Both clocks restart together, one Batch. Signature help is the
+	// exception: only "(" and "," ask for it, and everything else dismisses
+	// the row the first keystroke of a call opened.
+	m.closeSignature()
+	cmds := []tea.Cmd{m.triggerCompletion(false), m.scheduleGhost()}
+	if sig := m.triggerSignature(msg.Text); sig != nil {
+		cmds = append(cmds, sig)
+	}
+	return tea.Batch(cmds...)
 }
 
 // runBinding looks a key up in a resolved table and runs it when the key is
@@ -1175,6 +1182,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // the macro playback feed the very same chain, so a replayed macro is by
 // construction the same work the recorded keys did.
 func (m *Model) dispatchKey(s string, msg tea.KeyPressMsg) tea.Cmd {
+	// Any command key — an arrow, a panel chord, Esc — ends the signature row:
+	// it describes the call the caret was in, and the caret is about to leave
+	// it or the screen is about to change under it.
+	m.closeSignature()
 	// While the completion popup is open, navigation keys control it.
 	if m.complOpen && m.handleCompletionKey(s) {
 		return nil
