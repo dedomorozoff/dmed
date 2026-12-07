@@ -271,7 +271,17 @@ The code is split into focused internal packages:
   cause, and the quit path writes unconditionally),
   `git_panel.go` (its change list, history and inline diff preview share the
   application status line — one bottom row, never a second status bar; only the
-  commit and branch inputs add a prompt row), `diffview.go`, `sqlite_view.go` (SQLite browser: table
+  commit and branch inputs add a prompt row. The change list is **rows, not a
+  file slice**: `gitRows` holds two section headers and the files under them
+  (`Changes` first, `Staged` second), `gitSel` indexes that list and never rests
+  on a header, and every row-counting thing — the scroll offset, the mouse hit
+  test, the wheel — reads the same list the eye reads. A file with both sides
+  changed is listed in both sections, which is how staging one half stays
+  possible; the row then carries a single letter, because the section already
+  says whether it is in the index. Clicking a header stages or unstages that
+  whole section (`a`/`u` do it from the keys), and `buildGitRows` keeps the
+  cursor on the same path as a file crosses over — staging a file must not send
+  the selection back to the top), `diffview.go`, `sqlite_view.go` (SQLite browser: table
   strip + paged row grid, immediate cell edits through `internal/sqlitedb`),
   `imageview.go` (picture tabs: ASCII/half-block render via
   `internal/imgprev`, empty buffer + decoded frames, read-only key

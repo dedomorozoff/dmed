@@ -24,6 +24,173 @@ const (
 // t returns the translated UI string for key, formatted with args.
 func (m Model) t(key string, args ...any) string { return m.tr.T(key, args...) }
 
+// --- The changes list: sections, not one flat file slice ---
+
+// gitRowKind is what one painted line of the changes list is. A section header
+// is a row too, because everything that counts rows — the scroll offset, the
+// mouse hit test, the wheel — must see the same list the eye sees.
+type gitRowKind int
+
+const (
+	gitRowFile gitRowKind = iota
+	gitRowSection
+)
+
+// gitRow is one line of the changes list. The two sections answer the question
+// a commit asks — "what goes in?" — with a boundary instead of a colour: the
+// porcelain pair (M , MM, ??, A ) was precise and unreadable, and it made the
+// reader decode a code to know whether a row was already staged. A file changed
+// on both sides is listed under both, which is also the only honest way to
+// offer staging the half that is not in the index yet.
+type gitRow struct {
+	kind   gitRowKind
+	fs     vcs.FileStatus // gitRowFile only
+	staged bool           // gitRowFile: which section; gitRowSection: which header
+	count  int            // gitRowSection: files under it
+}
+
+// buildGitRows rebuilds the list from gitFiles and keeps the cursor on the file
+// it was on — the same path in the same section when that still exists, the same
+// path in the other section when the file just crossed over (staging a file must
+// not move the selection to the top of the list), and the first file otherwise.
+func (m *Model) buildGitRows() {
+	prevPath, prevStaged, had := "", false, false
+	if fs, staged, ok := m.gitSelFile(); ok {
+		prevPath, prevStaged, had = fs.Path, staged, true
+	}
+
+	stagedN, changesN := 0, 0
+	for _, fs := range m.gitFiles {
+		if fs.HasWorktreeChange() {
+			changesN++
+		}
+		if fs.IsStaged() {
+			stagedN++
+		}
+	}
+
+	rows := make([]gitRow, 0, len(m.gitFiles)+2)
+	if changesN > 0 {
+		rows = append(rows, gitRow{kind: gitRowSection, count: changesN})
+		for _, fs := range m.gitFiles {
+			if fs.HasWorktreeChange() {
+				rows = append(rows, gitRow{fs: fs})
+			}
+		}
+	}
+	if stagedN > 0 {
+		rows = append(rows, gitRow{kind: gitRowSection, staged: true, count: stagedN})
+		for _, fs := range m.gitFiles {
+			if fs.IsStaged() {
+				rows = append(rows, gitRow{fs: fs, staged: true})
+			}
+		}
+	}
+	m.gitRows = rows
+
+	switch {
+	case had && m.indexOfGitRow(prevPath, prevStaged) >= 0:
+		m.gitSel = m.indexOfGitRow(prevPath, prevStaged)
+	case had && m.indexOfGitRowInAnySection(prevPath) >= 0:
+		m.gitSel = m.indexOfGitRowInAnySection(prevPath)
+	default:
+		m.gitSel = m.firstGitFileRow()
+	}
+	m.clampGitScroll()
+}
+
+// indexOfGitRow finds one file row by path and section, or -1.
+func (m *Model) indexOfGitRow(path string, staged bool) int {
+	for i, r := range m.gitRows {
+		if r.kind == gitRowFile && r.fs.Path == path && r.staged == staged {
+			return i
+		}
+	}
+	return -1
+}
+
+// indexOfGitRowInAnySection finds a file row by path whatever section it is
+// listed under, or -1.
+func (m *Model) indexOfGitRowInAnySection(path string) int {
+	for i, r := range m.gitRows {
+		if r.kind == gitRowFile && r.fs.Path == path {
+			return i
+		}
+	}
+	return -1
+}
+
+// firstGitFileRow is where the cursor lands when there is nothing to restore.
+func (m *Model) firstGitFileRow() int {
+	for i, r := range m.gitRows {
+		if r.kind == gitRowFile {
+			return i
+		}
+	}
+	return 0
+}
+
+// gitSelFile is the file under the cursor. ok is false when the list is empty
+// or the cursor sits on a section header.
+func (m *Model) gitSelFile() (fs vcs.FileStatus, staged bool, ok bool) {
+	if m.gitSel < 0 || m.gitSel >= len(m.gitRows) {
+		return vcs.FileStatus{}, false, false
+	}
+	r := m.gitRows[m.gitSel]
+	if r.kind != gitRowFile {
+		return vcs.FileStatus{}, false, false
+	}
+	return r.fs, r.staged, true
+}
+
+// gitMoveSel moves the cursor by delta rows, past section headers: a header is
+// never a selection, so a keystroke that lands on one continues in the same
+// direction.
+func (m *Model) gitMoveSel(delta int) {
+	for i := m.gitSel + delta; i >= 0 && i < len(m.gitRows); i += delta {
+		if m.gitRows[i].kind == gitRowFile {
+			m.gitSel = i
+			return
+		}
+	}
+}
+
+// stageAll stages every file with worktree changes and reports how many moved.
+func (m *Model) stageAll() int {
+	r := m.repoForCur()
+	if r == nil {
+		return 0
+	}
+	n := 0
+	for _, fs := range m.gitFiles {
+		if !fs.HasWorktreeChange() {
+			continue
+		}
+		if err := r.Stage(filepath.Join(r.Root, filepath.FromSlash(fs.Path))); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// unstageAll empties the index, leaving the working tree alone.
+func (m *Model) unstageAll() int {
+	r := m.repoForCur()
+	if r == nil {
+		return 0
+	}
+	n := 0
+	for _, fs := range m.gitFiles {
+		if !fs.IsStaged() {
+			continue
+		}
+		if err := r.Unstage(filepath.Join(r.Root, filepath.FromSlash(fs.Path))); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *Model) openGitPanel() {
 	m.gitOpen = true
 	m.gitFocus = true
@@ -40,19 +207,18 @@ func (m *Model) refreshGitFiles() {
 	r := m.repoForCur()
 	if r == nil {
 		m.gitFiles = nil
+		m.buildGitRows()
 		return
 	}
 	files, err := r.StatusFiles()
 	if err != nil {
 		m.gitFiles = nil
+		m.buildGitRows()
 		m.msg = m.t("git.status_error", err.Error())
 		return
 	}
 	m.gitFiles = files
-	if m.gitSel >= len(m.gitFiles) {
-		m.gitSel = max(0, len(m.gitFiles)-1)
-	}
-	m.clampGitScroll()
+	m.buildGitRows()
 }
 
 func (m *Model) repoForCur() *vcs.Repo {
@@ -71,7 +237,7 @@ func (m *Model) repoForCur() *vcs.Repo {
 }
 
 func (m Model) gitListHeight() int {
-	n := len(m.gitFiles)
+	n := len(m.gitRows)
 	if room := m.viewHeight(); n > room {
 		n = room
 	}
@@ -90,7 +256,7 @@ func (m *Model) clampGitScroll() {
 	if m.gitSel >= m.gitOffset+w {
 		m.gitOffset = m.gitSel - w + 1
 	}
-	if off := len(m.gitFiles) - w; m.gitOffset > off {
+	if off := len(m.gitRows) - w; m.gitOffset > off {
 		m.gitOffset = off
 	}
 	if m.gitOffset < 0 {
@@ -101,14 +267,14 @@ func (m *Model) clampGitScroll() {
 // refreshGitDiffPreview computes the side-by-side diff for the currently
 // selected file in the git panel so it can be shown inline.
 func (m *Model) refreshGitDiffPreview() {
-	if m.gitSel >= len(m.gitFiles) {
+	fs, _, ok := m.gitSelFile()
+	if !ok {
 		m.diffRows = nil
 		m.diffHeadLines = nil
 		m.diffRightLines = nil
 		m.diffPath = ""
 		return
 	}
-	fs := m.gitFiles[m.gitSel]
 	r := m.repoForCur()
 	if r == nil {
 		m.diffRows = nil
@@ -546,28 +712,24 @@ func (m *Model) handleGitStatus(s string, msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "up", "k":
-		if m.gitSel > 0 {
-			m.gitSel--
-			m.clampGitScroll()
-			m.refreshGitDiffPreview()
-		}
+		m.gitMoveSel(-1)
+		m.clampGitScroll()
+		m.refreshGitDiffPreview()
 	case "down", "j":
-		if m.gitSel < len(m.gitFiles)-1 {
-			m.gitSel++
-			m.clampGitScroll()
-			m.refreshGitDiffPreview()
-		}
+		m.gitMoveSel(1)
+		m.clampGitScroll()
+		m.refreshGitDiffPreview()
 	case "space":
-		if m.gitSel >= len(m.gitFiles) {
+		fs, staged, ok := m.gitSelFile()
+		if !ok {
 			break
 		}
-		fs := m.gitFiles[m.gitSel]
 		r := m.repoForCur()
 		if r == nil {
 			break
 		}
 		absPath := filepath.Join(r.Root, filepath.FromSlash(fs.Path))
-		if fs.IsStaged() {
+		if staged {
 			if err := r.Unstage(absPath); err != nil {
 				m.msg = m.t("git.unstage_error", err.Error())
 			} else {
@@ -583,12 +745,13 @@ func (m *Model) handleGitStatus(s string, msg tea.KeyPressMsg) tea.Cmd {
 		m.refreshGitFiles()
 		m.refreshGitDiffPreview()
 	case "enter":
-		if m.gitSel >= len(m.gitFiles) {
+		fs, _, ok := m.gitSelFile()
+		if !ok {
 			break
 		}
 		r := m.repoForCur()
 		if r != nil {
-			absPath := filepath.Join(r.Root, filepath.FromSlash(m.gitFiles[m.gitSel].Path))
+			absPath := filepath.Join(r.Root, filepath.FromSlash(fs.Path))
 			m.focusOrOpen(absPath)
 		}
 	case "d":
@@ -606,19 +769,15 @@ func (m *Model) handleGitStatus(s string, msg tea.KeyPressMsg) tea.Cmd {
 		m.refreshGitDiffPreview()
 		m.msg = m.t("git.refreshed")
 	case "a":
-		r := m.repoForCur()
-		if r == nil {
-			break
-		}
-		for _, fs := range m.gitFiles {
-			if !fs.IsStaged() {
-				absPath := filepath.Join(r.Root, filepath.FromSlash(fs.Path))
-				_ = r.Stage(absPath)
-			}
-		}
+		n := m.stageAll()
 		m.refreshGitFiles()
 		m.refreshGitDiffPreview()
-		m.msg = m.t("git.staged_all", len(m.gitFiles))
+		m.msg = m.t("git.staged_all", n)
+	case "u":
+		n := m.unstageAll()
+		m.refreshGitFiles()
+		m.refreshGitDiffPreview()
+		m.msg = m.t("git.unstaged_all", n)
 	case "i":
 		if m.repoForCur() != nil {
 			m.msg = m.t("git.already_repo")

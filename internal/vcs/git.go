@@ -334,6 +334,14 @@ func (fs FileStatus) IsStaged() bool {
 	return fs.Staging != StatusUnmodified && fs.Staging != StatusUntracked && fs.Staging != 0
 }
 
+// HasWorktreeChange returns true when the working tree differs from the index.
+// It is the complement of IsStaged rather than its negation: a file can be both
+// (MM), and the two questions decide which section of the changes list a file
+// is listed under — a file with both sides appears in both.
+func (fs FileStatus) HasWorktreeChange() bool {
+	return fs.Worktree != StatusUnmodified && fs.Worktree != 0
+}
+
 // StatusFiles returns all changed files in the working tree / index.
 func (repo *Repo) StatusFiles() ([]FileStatus, error) {
 	wt, err := repo.r.Worktree()

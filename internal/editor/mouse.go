@@ -419,9 +419,23 @@ func (m *Model) clickLeftRail(x, y int) tea.Cmd {
 		switch m.gitMode {
 		case gitModeStatus:
 			idx := m.gitOffset + (y - 1)
-			if idx >= 0 && idx < len(m.gitFiles) {
-				m.gitSel = idx
-				m.clampGitScroll()
+			if idx >= 0 && idx < len(m.gitRows) {
+				if m.gitRows[idx].kind == gitRowSection {
+					// A header is the section's button: clicking it stages or
+					// unstages the whole section, which is what the +/− pair on
+					// such a header does elsewhere.
+					if m.gitRows[idx].staged {
+						n := m.unstageAll()
+						m.msg = m.t("git.unstaged_all", n)
+					} else {
+						n := m.stageAll()
+						m.msg = m.t("git.staged_all", n)
+					}
+					m.refreshGitFiles()
+				} else {
+					m.gitSel = idx
+					m.clampGitScroll()
+				}
 				m.refreshGitDiffPreview()
 			}
 			m.gitDiffFocused = false
@@ -892,14 +906,8 @@ func (m *Model) wheelLeftRail(dir int) tea.Cmd {
 		m.chatFocus = false
 		switch m.gitMode {
 		case gitModeStatus:
-			if len(m.gitFiles) > 0 {
-				m.gitSel += dir
-				if m.gitSel < 0 {
-					m.gitSel = 0
-				}
-				if m.gitSel > len(m.gitFiles)-1 {
-					m.gitSel = len(m.gitFiles) - 1
-				}
+			if len(m.gitRows) > 0 {
+				m.gitMoveSel(dir)
 				m.clampGitScroll()
 				m.refreshGitDiffPreview()
 			}

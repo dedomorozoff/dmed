@@ -571,3 +571,32 @@ func TestRevertCommitNoAgentCommits(t *testing.T) {
 		t.Fatalf("no agent commits in history: h=%s err=%v", h, err)
 	}
 }
+
+// The two questions the changes list asks a FileStatus: is there something in
+// the index, and is there something in the worktree the index does not have.
+// They are independent — a file can answer yes to both — and the list relies on
+// that to put a half-staged file in both sections.
+func TestFileStatusSections(t *testing.T) {
+	cases := []struct {
+		name     string
+		fs       FileStatus
+		staged   bool
+		worktree bool
+	}{
+		{"clean", FileStatus{Staging: StatusUnmodified, Worktree: StatusUnmodified}, false, false},
+		{"zero", FileStatus{}, false, false},
+		{"modified", FileStatus{Staging: StatusUnmodified, Worktree: StatusModified}, false, true},
+		{"untracked", FileStatus{Staging: StatusUnmodified, Worktree: StatusUntracked}, false, true},
+		{"staged add", FileStatus{Staging: StatusAdded, Worktree: StatusUnmodified}, true, false},
+		{"staged delete", FileStatus{Staging: StatusDeleted, Worktree: StatusUnmodified}, true, false},
+		{"both", FileStatus{Staging: StatusModified, Worktree: StatusModified}, true, true},
+	}
+	for _, c := range cases {
+		if got := c.fs.IsStaged(); got != c.staged {
+			t.Errorf("%s: IsStaged = %v, want %v", c.name, got, c.staged)
+		}
+		if got := c.fs.HasWorktreeChange(); got != c.worktree {
+			t.Errorf("%s: HasWorktreeChange = %v, want %v", c.name, got, c.worktree)
+		}
+	}
+}

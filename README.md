@@ -69,7 +69,7 @@ into is exactly where you cannot `apt install` a toolchain.
 
 - Gutter indicators: added `+`, modified `~`, deleted `_`
 - **Side-by-side diff** vs HEAD; per-line **inline blame** (`Alt+B`)
-- Stage/unstage/commit from the Git panel (`Ctrl+G`); fetch/push to `origin` (`f`/`p`)
+- Stage/unstage/commit from the Git panel (`Ctrl+G`): the change list is split into **Changes** and **Staged** sections with their counts, one letter per row, a file changed on both sides listed in both. `a`/`u` stage or unstage everything (clicking a section header does the same), `space` moves the file under the cursor across the boundary and the cursor follows it; fetch/push to `origin` (`f`/`p`)
 - Branches: create/switch; **history and per-commit diffs**
 - Hunk navigation (`Alt+[`/`Alt+]`)
 - **Merge conflicts**: opening a conflicted file reports how many blocks it has;

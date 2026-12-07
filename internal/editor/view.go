@@ -1383,10 +1383,23 @@ func (m Model) gitPanel(h int) []string {
 	start := m.gitOffset
 	end := start + m.gitListHeight()
 	for i := start; i < end && len(rows) < h; i++ {
-		fs := m.gitFiles[i]
-		marker := fmt.Sprintf("%c%c", fs.Staging, fs.Worktree)
-		path := m.fitPath(fs.Path, gitPanelWidth-5)
-		plain := " " + marker + " " + path
+		r := m.gitRows[i]
+		if r.kind == gitRowSection {
+			rows = append(rows, m.gitSectionHeader(r))
+			continue
+		}
+		fs := r.fs
+		// One letter, not the porcelain pair: the section already says whether
+		// the change is in the index, so the row only has to say what kind it is.
+		mark := fs.Worktree
+		if r.staged {
+			mark = fs.Staging
+		}
+		if mark == vcs.StatusUntracked {
+			mark = 'U'
+		}
+		path := m.fitPath(fs.Path, gitPanelWidth-4)
+		plain := " " + string(mark) + " " + path
 		pad := gitPanelWidth - 1 - lipgloss.Width(plain)
 		if pad < 0 {
 			pad = 0
@@ -1396,14 +1409,14 @@ func (m Model) gitPanel(h int) []string {
 		switch {
 		case i == m.gitSel:
 			cell = statusHiStyle.Render(line)
-		case fs.IsStaged():
-			styled := " " + gitAddStyle.Render(marker) + " " + path
+		case r.staged:
+			styled := " " + gitAddStyle.Render(string(mark)) + " " + path
 			cell = styled + strings.Repeat(" ", max(0, gitPanelWidth-1-lipgloss.Width(styled)))
 		case fs.Worktree == vcs.StatusUntracked:
-			styled := " " + hintStyle.Render(marker) + " " + path
+			styled := " " + hintStyle.Render(string(mark)) + " " + path
 			cell = styled + strings.Repeat(" ", max(0, gitPanelWidth-1-lipgloss.Width(styled)))
 		default:
-			styled := " " + gitModStyle.Render(marker) + " " + path
+			styled := " " + gitModStyle.Render(string(mark)) + " " + path
 			cell = styled + strings.Repeat(" ", max(0, gitPanelWidth-1-lipgloss.Width(styled)))
 		}
 		rows = append(rows, cell+" ")
@@ -1412,6 +1425,25 @@ func (m Model) gitPanel(h int) []string {
 		rows = append(rows, strings.Repeat(" ", gitPanelWidth))
 	}
 	return rows
+}
+
+// gitSectionHeader paints the "Changes"/"Staged" boundary with its count and
+// the key that acts on the whole section, so the section is a place and not
+// just a caption.
+func (m Model) gitSectionHeader(r gitRow) string {
+	key := m.t("git.section_changes")
+	if r.staged {
+		key = m.t("git.section_staged")
+	}
+	label := m.g.collapse + " " + key + " " + fmt.Sprint(r.count)
+	room := gitPanelWidth - 3
+	if runes := []rune(label); len(runes) > room {
+		label = string(runes[:room])
+	}
+	if pad := room - lipgloss.Width(label); pad > 0 {
+		label += strings.Repeat(" ", pad)
+	}
+	return hintStyle.Render(m.g.vline) + " " + statusHiStyle.Render(label)
 }
 
 func (m Model) gitLogPanel(h int) []string {

@@ -1356,6 +1356,12 @@ What it has that we do not, and what each gap is worth:
 | Multi-root workspace (`.ttt` file) | yes | one root, sessions restore tabs | later — every path in the editor assumes one root |
 | GitHub PR review | `ttt <pr-url>`: commit walk, live diff | none | later, but a milestone of its own |
 | Terminal tabs | `Ctrl+K T`, vertical strip | one persistent shell | later |
+
+**Taken already (2026-12-07):** the Staged/Changes split — the panel's list is
+rows now (`gitRows`), a section header is one of them and stages or unstages its
+whole section when clicked, and a file changed on both sides is listed under
+both sections. It was the cheapest half of "the panel reads like a workflow
+instead of like `git status` output".
 | Tab pin-on-reclick, drag reorder, right-click menu | yes | click, MRU cycle, close | skip — `Ctrl+Tab` and the finder answer it without a mouse |
 | Menu bar, nerd-font icons, JSON themes (88), settings form, welcome page | yes | palette, cheatsheet, `[theme]`, `.dmed.conf` | skip — each costs the ASCII fallback or a second place to configure one thing |
 

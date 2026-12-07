@@ -241,12 +241,16 @@ func TestEditorGitPanelLeftRail(t *testing.T) {
 	m = press(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	rows := plainRows(m.View().Content)
 
+	// The list is split into "Changes" and "Staged"; a file changed on the
+	// worktree side is listed under Changes, one letter, no porcelain pair.
+	header := false
 	found := false
 	for _, row := range rows {
-		// Only the git rail row carries the status marker; the tab bar may
-		// also contain the filename (full path on some platforms) and must
-		// not count.
-		if !strings.HasPrefix(row, "  M ") {
+		if !header && strings.Contains(row, "Changes") {
+			header = true
+			continue
+		}
+		if !strings.HasPrefix(row, " M ") {
 			continue
 		}
 		if i := strings.Index(row, "code.go"); i >= 0 {
@@ -254,12 +258,11 @@ func TestEditorGitPanelLeftRail(t *testing.T) {
 			if i >= gitPanelWidth {
 				t.Fatalf("git file must render in the left rail (col %d >= %d): %q", i, gitPanelWidth, row)
 			}
-			// marker is git-short "XY": unstaged modification renders as " M"
-			if !strings.HasPrefix(row, "  M ") {
-				t.Fatalf("expected git status marker prefix, got %q", row)
-			}
 			break
 		}
+	}
+	if !header {
+		t.Fatal("git panel must label the Changes section")
 	}
 	if !found {
 		t.Fatal("changed file not rendered in git panel")
@@ -534,8 +537,11 @@ func TestEditorGitPanelStageToggle(t *testing.T) {
 	m.width, m.height = 80, 24
 
 	m = press(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
-	if len(m.gitFiles) != 1 || m.gitSel != 0 {
-		t.Fatalf("expected one changed file selected, got %d files sel=%d", len(m.gitFiles), m.gitSel)
+	if len(m.gitFiles) != 1 {
+		t.Fatalf("expected one changed file, got %d", len(m.gitFiles))
+	}
+	if fs, _, ok := m.gitSelFile(); !ok || fs.Path != m.gitFiles[0].Path {
+		t.Fatalf("cursor must start on the only changed file, got ok=%v fs=%q", ok, fs.Path)
 	}
 	if m.gitFiles[0].IsStaged() {
 		t.Fatal("modified file must start unstaged")
@@ -1025,6 +1031,92 @@ func TestEditorGitBlameToggle(t *testing.T) {
 	}
 	if m.cur().blame != nil {
 		t.Fatal("blame must be cleared when toggled off")
+	}
+	_ = dir
+}
+
+func TestGitPanelSectionsFollowTheIndex(t *testing.T) {
+	dir, f := initTestGitRepo(t)
+
+	if err := os.WriteFile(f, []byte("package main\n\nfunc main() { changed }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "z.go")
+	if err := os.WriteFile(other, []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := New(f)
+	m.width, m.height = 80, 24
+	m.openGitPanel()
+
+	// Two untracked/modified files and nothing in the index: one section,
+	// with its count, and the files under it.
+	if len(m.gitRows) != 3 {
+		t.Fatalf("expected one header and two files, got %+v", m.gitRows)
+	}
+	if m.gitRows[0].kind != gitRowSection || m.gitRows[0].staged || m.gitRows[0].count != 2 {
+		t.Fatalf("first row must be a Changes header counting two files: %+v", m.gitRows[0])
+	}
+
+	// Space stages the file under the cursor; it crosses into the Staged
+	// section and the cursor follows it there — staging must not send the
+	// selection back to the first row.
+	m = press(m, tea.KeyPressMsg{Text: string(' ')})
+	fs, staged, ok := m.gitSelFile()
+	if !ok || fs.Path != "code.go" || !staged {
+		t.Fatalf("cursor must land on code.go in the Staged section, got %q staged=%v ok=%v", fs.Path, staged, ok)
+	}
+	if m.indexOfGitRow("z.go", false) < 0 {
+		t.Fatalf("the unstaged file must stay in Changes: %+v", m.gitRows)
+	}
+	if m.gitRows[0].count != 1 || !m.gitRows[2].staged || m.gitRows[2].count != 1 {
+		t.Fatalf("each section must count its own files: %+v", m.gitRows)
+	}
+
+	// The section header is a row too, so the order on screen is the order in
+	// gitRows: Changes first, then Staged.
+	if !m.gitRows[2].staged {
+		t.Fatalf("Staged must come after Changes: %+v", m.gitRows)
+	}
+
+	// 'u' empties the index again: back to one section, nothing staged.
+	m = press(m, tea.KeyPressMsg{Text: string('u')})
+	for _, fs := range m.gitFiles {
+		if fs.IsStaged() {
+			t.Fatalf("'u' must unstage everything, still staged: %+v", fs)
+		}
+	}
+	if len(m.gitRows) != 3 || m.gitRows[0].staged {
+		t.Fatalf("expected only the Changes section after unstage-all: %+v", m.gitRows)
+	}
+	if !strings.Contains(m.msg, "unstaged") && !strings.Contains(m.msg, "убрано") {
+		t.Fatalf("status message should report the unstage-all, got %q", m.msg)
+	}
+}
+
+func TestGitPanelFileChangedOnBothSidesIsListedTwice(t *testing.T) {
+	dir, f := initTestGitRepo(t)
+
+	// Stage one change, then change the file again: MM. The index holds the
+	// first version, the worktree the second, and both halves are real work.
+	if err := os.WriteFile(f, []byte("package main\n\nfunc main() { one }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := New(f)
+	m.width, m.height = 80, 24
+	m.openGitPanel()
+	m = press(m, tea.KeyPressMsg{Text: string(' ')})
+	if err := os.WriteFile(f, []byte("package main\n\nfunc main() { one; two }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.refreshGitFiles()
+
+	if m.indexOfGitRow("code.go", true) < 0 || m.indexOfGitRow("code.go", false) < 0 {
+		t.Fatalf("a file changed on both sides must appear in both sections: %+v", m.gitRows)
+	}
+	if len(m.gitRows) != 4 {
+		t.Fatalf("expected two headers and two rows, got %+v", m.gitRows)
 	}
 	_ = dir
 }

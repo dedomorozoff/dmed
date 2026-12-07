@@ -79,7 +79,10 @@ var enCatalog = map[string]string{
 	// Git status line / panel
 	"git.no_repo":         "no repository",
 	"git.init_hint":       "(i: init repo, esc/q: close)",
-	"git.hints":           "(space: stage, a: all, c: commit, d: diff, b: branch, f: fetch, p: push, q: close)",
+	"git.hints":           "(space: stage, a/u: all/none, c: commit, d: diff, b: branch, f: fetch, p: push, q: close)",
+	"git.section_changes": "Changes",
+	"git.section_staged":  "Staged",
+	"git.unstaged_all":    "unstaged all (%d files)",
 	"git.status_count":    "%d changed, %d staged",
 	"git.norepo_msg":      "no git repo",
 	"git.init_failed":     "git init failed: %s",
@@ -709,7 +712,10 @@ var enCatalog = map[string]string{
 var ruCatalog = map[string]string{
 	"git.no_repo":         "репозиторий не найден",
 	"git.init_hint":       "(i: init, esc/q: закрыть)",
-	"git.hints":           "(space: stage, a: всё, c: commit, d: diff, b: ветки, f: fetch, p: push, q: закрыть)",
+	"git.hints":           "(space: stage, a/u: всё/ничего, c: commit, d: diff, b: ветки, f: fetch, p: push, q: закрыть)",
+	"git.section_changes": "Изменения",
+	"git.section_staged":  "В индексе",
+	"git.unstaged_all":    "из индекса убрано файлов: %d",
 	"git.status_count":    "изменено: %d, staged: %d",
 	"git.norepo_msg":      "нет git-репозитория",
 	"git.init_failed":     "git init не удался: %s",

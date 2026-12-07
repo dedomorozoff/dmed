@@ -32,11 +32,11 @@ func (m *Model) tabByPath(path string) *tab {
 }
 
 func (m *Model) openDiffView() {
-	if m.gitSel >= len(m.gitFiles) {
+	fs, _, ok := m.gitSelFile()
+	if !ok {
 		m.msg = "no file selected"
 		return
 	}
-	fs := m.gitFiles[m.gitSel]
 	r := m.repoForCur()
 	if r == nil {
 		m.msg = "no git repo"

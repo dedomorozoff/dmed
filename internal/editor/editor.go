@@ -522,7 +522,8 @@ type Model struct {
 	gitFocus           bool // keys route to the git panel; open+unfocused shows it in the sidebar
 	gitMode            gitPanelMode
 	gitFiles           []vcs.FileStatus
-	gitSel             int
+	gitRows            []gitRow // the painted list: section headers plus file rows
+	gitSel             int      // index into gitRows, never a section header
 	gitOffset          int
 	gitCommitIn        []rune
 	gitDiffFocused     bool // true when diff preview area has focus (scrollable)
