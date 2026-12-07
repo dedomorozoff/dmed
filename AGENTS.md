@@ -261,7 +261,17 @@ The code is split into focused internal packages:
   request fires when the typing pauses, with the debounce window (750/450/250
   ms) chosen by the median gap of the last keystrokes, all of it stamped with
   `ghostGen` so a tick or a delta arriving after the next edit is dropped.
-  `[ai] ghost_auto` switches the typing trigger off), `agent_panel.go` (agent task queue UI;
+  `[ai] ghost_auto` switches the typing trigger off), `signature.go`
+  (LSP signature help: typing `(` or `,` asks the server and puts the active
+  overload's label on the bottom prompt row, one row taken from the pane the
+  same way the hover and the ghost text take theirs. The trigger is those two
+  characters and nothing else — a `)` or a paste is not a call being written —
+  and a server that answers nothing leaves the row alone rather than reporting
+  a failure. Everything that ends a call ends the row (`closeSignature` bumps
+  `sigGen`, so the reply already in flight is dropped instead of reopening it):
+  any command key, any typing, a tab switch. It is a row rather than a popup
+  over the caret because a popup covers the line being typed and a call at the
+  top of the viewport has no room above it), `agent_panel.go` (agent task queue UI;
   `[agent] workers` goroutines drain the queue in parallel, each waiting on its
   own wake channel; `r` retries a finished task as a new one, sub tasks are
   refused — the chat waiting on them is gone), `agent_store.go`
@@ -454,10 +464,17 @@ The code is split into focused internal packages:
   cannot catch this class of drift. Set `DMED_DBGP_DEBUG=1` to trace the wire.
 - `internal/lsp/` — JSON-RPC 2.0 LSP client over stdin/stdout (diagnostics,
   definition, rename, code actions, formatting via textDocument/formatting,
-  didOpen/didChange); wired into autocompletion, the gutter, the palette and
-  the Ctrl+Alt+Q/R/F chords. Reply shapes differ per method: rename and code
-  actions return WorkspaceEdit maps, formatting a bare TextEdit array —
-  `parseWorkspaceEdit` and `parseFormatEdits` cover them separately.
+  signature help via textDocument/signatureHelp, didOpen/didChange); wired into
+  autocompletion, the gutter, the palette and the Ctrl+Alt+Q/R/F chords. Reply
+  shapes differ per method: rename and code actions return WorkspaceEdit maps,
+  formatting a bare TextEdit array — `parseWorkspaceEdit` and
+  `parseFormatEdits` cover them separately. Signature help has its own two:
+  a parameter label is a string or `[start,end]` offsets into the signature
+  label, documentation is a string or a `{kind,value}` markup object, and
+  `activeParameter` sits on the help *or* on one overload (the overload wins).
+  A spanned label that names nothing is dropped rather than sliced, and an
+  out-of-range `activeSignature` clamps to the first: both are answers a server
+  is allowed to give, and neither may become an empty row or a panic.
 - `internal/sqlitedb/` — TUI-free SQLite data layer behind the browser
   (`modernc.org/sqlite`, pure Go — no CGO, the 8-platform cross build must
   stay green). `IsSQLite` checks the magic header (opening a candidate file
@@ -546,7 +563,36 @@ The code is split into focused internal packages:
   fragile markup can be tested against a fixture. Opt-in (`web_search`), capped
   per session (`web_search_budget`), and when the budget is spent the tool is
   withdrawn from the model's list, not just rejected.
-- `main.go` — CLI entry only (`dmed [dir | files...]`, `-h`, `-v`).
+- `internal/keyseq/` — the name → bytes table for one chord (`ctrl+s`, `enter`,
+  `alt+t`, the F-keys). It is the inverse of `keyOf` and lives outside
+  `internal/editor` because its two callers need nothing from the TUI: the pty
+  harness in `tests/tui` and the scripted driver. A chord with no single
+  terminal encoding is refused, never guessed at — a silently wrong byte string
+  makes a scenario (or a script) pass for the wrong reason. `EncodeFor` is the
+  half a *terminal* owes rather than a keyboard: `Win32Input` follows the
+  program's output for private mode 9001, and once the program has asked for
+  win32 input mode an arrow has to travel as `CSI Vk;Sc;Uc;Kd;Cs;Rc _` instead
+  of `\x1b[B` — ConPTY stops translating sequences at that point, and an escape
+  sequence written anyway arrives as an Escape press plus the literal text of
+  its tail, typed into the buffer. Single-byte chords (ctrl+letters, Enter, Esc)
+  are sent as they are in either mode; only sequences change spelling.
+  `ptyterm.InterpretsInput` is what tells a caller whether the platform's pty
+  parses input at all (ConPTY does, a Unix pty does not).
+- `internal/execscript/` — `dmed --exec`: the script grammar (`key`, `type`,
+  `exec "<palette title>"`, `wait-for`, `screenshot`, `sleep`, `quit`), the
+  parser that refuses a bad script before an editor starts, and the runner that
+  spawns this same binary in a pty and drives it. `exec` presses Esc before
+  Ctrl+P because typing opens a completion popup that owns the keyboard, then
+  proves the palette opened (a row starting with ` >`) before typing a title;
+  a lone ESC is followed by a pause, because a terminal reads it plus the next
+  byte as one escape sequence and loses both. Chords go through
+  `keyseq.EncodeFor` with the input mode tracked from the editor's own output —
+  see `internal/keyseq` above; without that, arrows and F-keys are typed into
+  the buffer instead of being pressed. A failed step prints the frame it was
+  reading — write the error before closing the pty, or the frame is gone with
+  the alternate screen.
+- `main.go` — CLI entry only (`dmed [dir | files...]`, `-h`, `-v`, `--dump-keys`,
+  `--dump-tokens`, `--exec`/`--exec-file`, `setup-ai`, `update`).
 - `tests/tui/` — the regression harness: the built binary in a real pty, its
   frames read back through vt10x (`package tui_test`, test-only, so it adds no
   coverage and no dependency to the binary).
@@ -679,6 +725,11 @@ elsewhere — writes keystrokes into it and reads the painted frames back throug
 finder, the palette, a docked shell round-trip and "Ctrl+C does not kill the
 editor" are all asserted on frames and files rather than on model internals.
 
+`dmed --exec` is that transport offered as an interface: the same pty, the same
+frame, driven by a script an agent can write (`internal/execscript`). It is how
+a caller outside the module presses a chord and reads the screen; the harness
+stays the way the module asserts on its own binary.
+
 Four things this harness learned about driving a pty, all of which cost a
 half-day of misreading a screen:
 
@@ -687,29 +738,39 @@ half-day of misreading a screen:
   input exists is dropped, so `Start` waits for the status bar and for the frame
   to stop changing before any scenario types. Never sleep in a scenario: poll
   the screen (`WaitFor`, `WaitAbsent`, `WaitForAtLeast`, `WaitFile`).
-- Static escape sequences (Enter, arrows, PgDn) and *most* control bytes
-  (`Ctrl+S`, `Ctrl+K`, `Ctrl+E`) arrive exactly as written. Two things do not:
-  **Alt chords**, because ConPTY's VT input parser consumes `ESC`+letter as one
-  unrecognized sequence and loses it, so an alt binding cannot be driven from this
-  harness — the palette reaches the same action, and the unit tests
-  (`internal/editor/key*_test.go`) cover the alt bindings themselves. And **the
-  control bytes a console reads as a key, not a chord**: `Ctrl+N` and `Ctrl+A`
-  arrive as a bare `leftctrl`, `Ctrl+I` as `tab`, `Ctrl+J`/`Ctrl+M` as `enter`. So
-  a scenario picks a ctrl chord it has seen land, and a `[keys]` test that wants a
+- **Key records, not escape sequences.** dmed asks its console for win32 input
+  mode at startup (private mode 9001, for double-Shift), and from that moment a
+  ConPTY takes key records: an arrow or an F-key written as `\x1b[B` arrives as
+  an Escape press followed by the literal text `[B`, typed into the file. That
+  is why `Press` goes through `keyseq.EncodeFor` with the mode tracked from the
+  editor's own output, and why a scenario that sends its own bytes is a bug
+  waiting for its first arrow. `TestArrowKeysTypeNothingIntoTheBuffer` pins it.
+- Control bytes (`Ctrl+S`, `Ctrl+K`, `Ctrl+E`) still arrive exactly as written,
+  because a single byte is a single byte in either mode — but **the control bytes
+  a console reads as a key, not a chord** do not: `Ctrl+N` and `Ctrl+A` arrive as
+  a bare `leftctrl`, `Ctrl+I` as `tab`, `Ctrl+J`/`Ctrl+M` as `enter`. So a
+  scenario picks a ctrl chord it has seen land, and a `[keys]` test that wants a
   chord nobody else owns swaps two that work (`Ctrl+S` ⇄ `Ctrl+K`) rather than
-  inventing one.
+  inventing one. **Alt chords** are the one family with no record at all: ConPTY
+  consumes `ESC`+letter as one unrecognized sequence and loses it, so an alt
+  binding cannot be driven from this harness — the palette reaches the same
+  action, and the unit tests (`internal/editor/key*_test.go`) cover the alt
+  bindings themselves. A lone `Esc` is the same failure in slow motion: followed
+  immediately by another byte it is read as the start of one sequence, so the
+  driver pauses `escPause` after it, and so must a scenario that sends Esc and
+  then a chord.
 - `DMED_DEBUG_KEYS=1` must not be on for a scenario: its stderr trace shares the
   pty with the frame under test and scribbles over it. It is still how you find out
   what a chord actually resolved to — the same name also goes to the status bar as
   `k:<name>`, so one throwaway session with the flag set and a grep over the rows
   answers the question without a real terminal.
-- F-keys and three-modifier chords are not encodable portably, so they stay
-  manual. Headless ptys may also report a zero window size: the model guards
-  against a non-positive `WindowSizeMsg` (keep that guard) and the harness always
-  passes 120x30.
+- Three-modifier chords have no portable encoding, so they stay manual. Headless
+  ptys may also report a zero window size: the model guards against a
+  non-positive `WindowSizeMsg` (keep that guard) and the harness always passes
+  120x30.
 
 The old cygwin recipe `printf ... | script -qec './dmed f' /dev/null` still does
 not work with the native Windows binary, and the pywinpty recipe it was replaced
 by mangles ctrl-chords (`\x02`→`b`) — the Go harness supersedes both. What
-remains manual is exactly what a pty cannot carry: F-keys, alt and
-ctrl+alt chords, and the look of a theme.
+remains manual is exactly what a pty cannot carry: alt and ctrl+alt chords, and
+the look of a theme.

@@ -802,9 +802,10 @@ Order and contents will be refined as work proceeds.
   out — document outline covers the daily navigation, and a workspace-wide
   symbol query needs result streaming and a cap the current panel shape does
   not have. Revisit if it hurts.
-- Signature help while typing: left out with the same reasoning — the hover
-  overlay shows the same information on demand, and an auto-popping signature
-  window fights the completion popup for the same corner of the screen.
+- Signature help while typing: left out here — the hover overlay shows the
+  same information on demand, and an auto-popping signature window fights the
+  completion popup for the same corner of the screen. Done later as a bottom
+  row instead of a window (Post-M15, 2026-12-07).
 
 ### M11 — highlighting: incremental
 Careful: go-tree-sitter pulls cgo and breaks the 8-platform no-CGO
@@ -1283,14 +1284,18 @@ point of writing them down is not to plan the same work twice.
 - [x] **MCP client.** `internal/mcp` speaks stdio JSON-RPC (newline framing),
       `[ai] mcp.<name>` attaches servers, calls park for a human y/n, plan mode
       drops `mcp_` names. Missing: the SSE transport.
-- [ ] **`dmed --exec "..."` and `--listen`** — a scripted driver for the real
-      editor: `key ctrl+p`, `type x`, `exec "File: Save"`, `screenshot file`,
-      `wait-for text`, `debug file.json`. Today an agent can propose a diff but
-      cannot press a key and look at the screen; `tests/tui` drives a pty from
-      Go, which is a test seam, not an interface. The command names already
-      exist (`--dump-keys actions`), so a script names a command, not a
-      keystroke. This is the single item on the list that is about us rather
-      than about a competitor.
+- [x] **`dmed --exec "..."`** — a scripted driver for the real editor: `key`,
+      `type`, `exec "File: Save"`, `screenshot file`, `wait-for text`, `sleep`,
+      `quit`, all through a pty around the shipped binary (`internal/execscript`).
+      An agent can now open the editor, press a chord and read the screen;
+      `tests/tui` still drives a pty from Go for its own assertions. The command
+      names already existed (`--dump-keys actions`), so a script names a
+      command, not a keystroke.
+- [ ] **`dmed --listen`** — the other half of the scripted driver: an editor
+      that keeps running and accepts a script over a socket, so a caller can
+      look at the screen between steps and decide what to type next. `--exec`
+      is the batch form and covers the "open, press, assert" case; a listener
+      needs a framing, a port story and a lifetime that survives the request.
 
 ### Phase 3 — the bare server
 
@@ -1305,9 +1310,10 @@ point of writing them down is not to plan the same work twice.
 
 ### Phase 4 — ergonomics without bloat
 
-- [ ] **Signature help** — `textDocument/signatureHelp` on `(` and after a `,`,
-      the parameter list in a one-line popup above the caret. The client, the
-      trigger rule and the popup shape all exist (`hover`, `completion`).
+- [x] **Signature help** — `textDocument/signatureHelp` on `(` and after a `,`,
+      the active overload's parameter list on the bottom prompt row. The client,
+      the trigger rule and the row all exist (`hover`, `completion`).
+      Done 2026-12-07 — see the paragraph below.
 - [ ] **Range formatting and format on save** — a selection goes through
       `textDocument/rangeFormatting`, and `[editor] format_on_save` runs the
       document formatter on `Ctrl+S` the way an agent's proposal already gets
@@ -1343,19 +1349,21 @@ What it has that we do not, and what each gap is worth:
 
 | Feature | ttt | dmEd today | Verdict |
 |---|---|---|---|
-| Signature help | on `(` and `,` | nothing — `textDocument/signatureHelp` is not called | take |
+| Signature help | on `(` and `,` | on `(` and `,`, on the bottom row | took it (2026-12-07) |
 | Range formatting, format on save | LSP or an external formatter | document formatting only (`Ctrl+Alt+F`) | take |
 | Inline diagnostic squiggles | curly underline in the line | gutter marks, problems panel, `Alt+E` walk | take |
 | LSP server stderr and state | status glyph, `lsp:<server>` output panel | install hint for a *missing* server; a server that dies is silent | take |
 | Search include/exclude globs | two glob fields beside the query | query only (smart case + regex) | take |
 | Open at a position from the shell | `ttt file.go:42:5`, several folders, `--workspace` | `dmed [dir \| files...]` | take the `:line[:col]` |
-| Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `tests/tui` drives a pty from Go; no interface an agent can use | take — strategic |
+| Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `--exec` — the same verbs, batch only (`--listen` still open) | took the batch form |
 | Fuzz harness | random keys/mouse/resize on a simulated screen, replayable seeds, Docker-gated | none | take |
 | Outline without a server | LSP symbols, Go/Markdown fallback | `Ctrl+Alt+O` and `Ctrl+Alt+T`, both LSP-only | take the fallback |
 | Plugin install from a git URL, per-capability approval | both | a store over one repo listing, no approval | take the install; the approval once a stranger's plugin is one keypress away |
 | Multi-root workspace (`.ttt` file) | yes | one root, sessions restore tabs | later — every path in the editor assumes one root |
 | GitHub PR review | `ttt <pr-url>`: commit walk, live diff | none | later, but a milestone of its own |
 | Terminal tabs | `Ctrl+K T`, vertical strip | one persistent shell | later |
+| Tab pin-on-reclick, drag reorder, right-click menu | yes | click, MRU cycle, close | skip — `Ctrl+Tab` and the finder answer it without a mouse |
+| Menu bar, nerd-font icons, JSON themes (88), settings form, welcome page | yes | palette, cheatsheet, `[theme]`, `.dmed.conf` | skip — each costs the ASCII fallback or a second place to configure one thing |
 
 **Taken already (2026-12-07):** the Staged/Changes split — the panel's list is
 rows now (`gitRows`), a section header is one of them and stages or unstages its
@@ -1368,15 +1376,42 @@ instead of like `git status` output".
 colour, and an empty panel states that it is empty. This is the visual half of
 the same complaint: a rail without a header is an anonymous list, and a panel
 that lists nothing looks broken rather than idle.
-| Tab pin-on-reclick, drag reorder, right-click menu | yes | click, MRU cycle, close | skip — `Ctrl+Tab` and the finder answer it without a mouse |
-| Menu bar, nerd-font icons, JSON themes (88), settings form, welcome page | yes | palette, cheatsheet, `[theme]`, `.dmed.conf` | skip — each costs the ASCII fallback or a second place to configure one thing |
+
+**`--exec` (2026-12-07):** a script drives the shipped editor through a pty of
+its own: `key`, `type`, `exec "<palette title>"`, `wait-for`, `screenshot`,
+`sleep`, `quit`. A step that cannot run stops the script and prints the frame
+it was reading; a bad chord is refused before an editor starts. Three facts from
+the pty harness turned out to be the whole difficulty, and all three are now in
+the driver: typing opens a completion popup that owns the keyboard (so `exec`
+presses Esc first and proves the palette opened), a lone ESC followed at once by
+another byte is read as one escape sequence and lost (so the driver pauses after
+it), and — the third one found by driving an arrow — ConPTY does not take an
+escape sequence at all once the program asks for win32 input mode, which dmed
+does at startup for double-Shift. The driver follows that request from the
+program's output and then writes key records (`CSI Vk;Sc;Uc;Kd;Cs;Rc _`),
+which is what a real terminal does; without it every arrow arrived as an Escape
+press followed by the literal text `[B`, typed into the buffer. F-keys travel
+the same way, so `--exec` can drive them after all. The chord table moved to
+`internal/keyseq`, shared by the driver and `tests/tui`, so a chord one can send
+is a chord the other can.
+
+**Signature help (2026-12-07):** `textDocument/signatureHelp` fires on `(` and
+on `,`, and the answer is one row — the active overload's label with the
+parameter the caret is in highlighted. It lives on the bottom prompt row
+(`contextBottomRow`), not in a floating box above the caret as the plan first
+wanted: a box above the caret covers the line being typed, and a call that
+starts at the top of the viewport has no room above it at all. The row closes on
+any command key, on any typing, on a tab switch and on a reply the caret has
+moved past (`sigGen`), because a signature that outlives its call is a lie about
+where the caret is.
 
 What that says about our own list, in order of what waiting costs:
 
 1. **`--exec`/`--listen` is about us, not about ttt.** The pitch is that agents
-   are first-class participants, and an agent still cannot open the editor,
-   press a chord, read the screen and assert. `--dump-keys actions` already
-   prints the command names a script would use.
+   are first-class participants, and an agent could not open the editor, press a
+   chord, read the screen and assert. `--exec` answers the batch form (2026-12-07);
+   `--listen` is the interactive half, and `--dump-keys actions` already prints
+   the command names a script would use.
 2. **The LSP gaps are the cheapest parity.** Signature help, range formatting,
    format-on-save and inline squiggles each close a daily friction against a
    client that already has the plumbing.

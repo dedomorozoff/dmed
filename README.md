@@ -87,7 +87,7 @@ into is exactly where you cannot `apt install` a toolchain.
 
 - **Persistent built-in terminal** (`Alt+T`): ConPTY/PTY shell with ANSI colors, resize, paste, mouse forwarding and full-screen TUI support; `Ctrl+Click` on a printed `file:line` opens it (palette: "Terminal: Open Location at Cursor")
 - **Run tasks** (`Ctrl+Alt+B`): a docked panel that runs a project task and streams its output — `[run]` entries from `.dmed.conf` first, then what the project markers suggest (`go test ./...`, `npm test`, `make`, `pytest`, …). Exit code and elapsed time in the header, a test run's passed/failed/skipped counts beside them, output ring in the body (`j`/`k`/`PgUp`/`g`/`G` move a cursor, the wheel scrolls), `r` repeats, `f` reruns only the failed tests (a plain `go test` is narrowed to `-run "^(TestA|TestB)$"`; any other command is refused with a status line rather than rewritten), `Ctrl+Alt+S` stops the whole process tree. A row with a `file:line` the project really has is underlined and `Enter` opens it — the run → read → jump loop without leaving the editor. The palette lists every task as `Run: <name>`, plus `Run: Rerun Failed Tests` while the last run has failures the command can be narrowed to; the docked shell keeps running while you edit.
-- **LSP**: diagnostics in the gutter, **hover** (`Ctrl+K`), **find references** (`Shift+F12`), **document outline** (`Ctrl+Alt+O`), completion, go-to-definition (`F12`/`Ctrl+Click`), **rename** (`Ctrl+Alt+R`), **code actions** (`Ctrl+Alt+Q`), **format document** (`Ctrl+Alt+F` — the language server lays out the file, `gofmt` via gopls, `prettier` via the TS server; the result lands in the buffer unsaved, `Ctrl+S` keeps it); `Alt+E`/`Alt+Shift+E` walk the diagnostics of the current file. Missing servers print their install hint.
+- **LSP**: diagnostics in the gutter, **hover** (`Ctrl+K`), **signature help** while typing `(` or `,` (the overload's parameter list on the bottom row), **find references** (`Shift+F12`), **document outline** (`Ctrl+Alt+O`), completion, go-to-definition (`F12`/`Ctrl+Click`), **rename** (`Ctrl+Alt+R`), **code actions** (`Ctrl+Alt+Q`), **format document** (`Ctrl+Alt+F` — the language server lays out the file, `gofmt` via gopls, `prettier` via the TS server; the result lands in the buffer unsaved, `Ctrl+S` keeps it); `Alt+E`/`Alt+Shift+E` walk the diagnostics of the current file. Missing servers print their install hint.
 - **Autocompletion** (`Ctrl+Space`, auto-trigger): buffer words + LSP for Go, Python, TS/JS, Rust, C/C++, Lua, Ruby, PHP, Zig, JSON, YAML, CSS, HTML
 - **Problems panel** (`Ctrl+Alt+E`): every diagnostic of the open files plus the locations printed by the last failed task and its failing tests, in one list sorted by file and position — severity letter, `file:line:col`, message, source. `j`/`k`/`PgUp`/`g`/`G` move, `/` filters, `Enter` opens the row and records a jump-list entry; `Alt+E`/`Alt+Shift+E` stay the quick walk of the active file.
 - **Debugger** (`Ctrl+Alt+D`): DAP-based — gutter breakpoints (`F4` or left-click, bookmarks on middle-click), run/continue (`F5`), steps (`F6`/`F7`/`Shift+F7`), stop (`Shift+F5`); a threads/stack/variables/console panel that is fully mouse-driven with expression eval. Go/Delve, C/C++ (lldb-dap, CodeLLDB or GDB 14+) and PHP/Xdebug (own DBGp client) out of the box; any other adapter (debugpy, node/js-debug) via `[debug]` config.
@@ -144,9 +144,39 @@ dmed a.txt b.txt               # multiple files → tabs
 dmed setup-ai                  # AI provider setup wizard, writes ~/.dmed.conf
 dmed --dump-keys md            # the key cheat sheet the editor shows (md|roff|actions)
 dmed --dump-tokens             # the syntax token names a [theme] rule may name
+dmed --exec "key ctrl+p; ..."  # drive the editor from a script and exit
 ```
 
 Open a file (`Ctrl+O` fuzzy finder or `Ctrl+T`), edit, `Ctrl+S` to save. `Ctrl+G` for git, `Alt+T` for the terminal, `Alt+A` for AI, `Ctrl+P` for everything else.
+
+### Scripting the editor
+
+`dmed --exec "<script>" [dir | files...]` runs the shipped editor in a
+pseudo-terminal, presses what the script says and exits — the same program a
+human opens, not a model of it. Steps are separated by `;` or newlines, a `#`
+statement is a comment, and an argument may be quoted to hold a separator:
+
+| Step | Does |
+|------|------|
+| `key ctrl+s` | press one chord (`ctrl+…`, `alt+letter`, arrows, Enter, Esc, F-keys) |
+| `type "text"` | write literal text into the focused field or buffer |
+| `exec "File: Save"` | run a palette command **by title**, closing any popup first |
+| `wait-for "text"` | wait (up to 15 s) until the screen shows text |
+| `screenshot file.txt` | save the visible frame, `-` prints it |
+| `sleep 250ms` | wait, for a task the panel is streaming |
+| `quit` | `Ctrl+Q`; a dirty buffer is closed, not saved |
+
+```sh
+dmed --exec 'wait-for "func main"; type "// reviewed"; exec "File: Save"; quit' main.go
+```
+
+A step that cannot be performed stops the script and prints the frame it was
+looking at, because the following steps were written against a screen that
+does not exist. A chord with no single terminal encoding — three modifiers, a
+multi-key `alt+…`, an unknown name — is refused at parse time, before an
+editor starts, rather than sent as a guess. `dmed --exec-file script.txt`
+reads the same script from a file; `dmed --dump-keys actions` prints the
+command names `exec` accepts.
 
 ## Keybindings
 

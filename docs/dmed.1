@@ -17,6 +17,12 @@
 .Ic --dump-keys Ar format
 .Nm
 .Ic --dump-tokens
+.Nm
+.Ic --exec Ar script
+.Op Ar file ...
+.Nm
+.Ic --exec-file Ar path
+.Op Ar file ...
 .Sh DESCRIPTION
 .Nm
 is a terminal-native code editor with AI agents as first-class participants.
@@ -68,7 +74,64 @@ Print the syntax token names a
 rule may name, and below them the names that style a wrapper no terminal paints
 and are therefore refused.
 The same list the editor quotes when it refuses a line.
+.It Fl -exec Ar script
+Run
+.Nm
+on a script instead of on a keyboard, then exit.
+The remaining arguments are the editor's own — a directory or files — so the
+script drives the editor the shell would have opened.
+.It Fl -exec-file Ar path
+Read the script from
+.Ar path .
+The same grammar, for a script too long to quote in a shell.
 .El
+.Sh SCRIPTED DRIVING
+.Nm
+.Ic --exec
+starts this same binary in a pseudo-terminal and drives it: a script names a
+step, the editor paints a frame, the driver reads it.
+That is the interface an agent gets — the alternative was a model of the
+editor, which cannot show what the real one does.
+Statements are separated by semicolons or newlines, a statement whose first
+non-space character is
+.Sy #
+is a comment, and an argument may be quoted to hold a separator.
+.Bl -tag -width "screenshot file"
+.It Sy key Ar chord
+Press one chord: `ctrl+s`, `alt+letter`, `enter`, `esc`, `tab`, arrows, Home,
+End, PgUp, PgDn or an F-key.
+A chord with no single terminal encoding (three modifiers, a multi-key alt
+chord) is refused when the script is read, not sent as a guess.
+.It Sy type Ar text
+Write literal text into whatever holds the keyboard — the buffer, a prompt, a
+filter field.
+Typing opens a completion popup; the next
+.Sy exec
+closes it.
+.It Sy exec Ar "title"
+Run a palette command by its title, as
+.Ic "dmed --dump-keys" Ar actions
+lists the names of.
+The popup is dismissed first, and the script fails if the palette does not open
+or the list never shows the title.
+.It Sy wait-for Ar text
+Wait until the screen shows
+.Ar text ,
+up to fifteen seconds.
+.It Sy screenshot Ar path
+Write the visible frame to
+.Ar path ,
+or to standard output for
+.Sy - .
+.It Sy sleep Ar duration
+Wait, for a task whose panel keeps streaming.
+.It Sy quit
+Press ctrl+q and let the script end.
+A buffer with unsaved changes is closed, not saved.
+.El
+A step that cannot be performed stops the script and prints the frame it was
+reading: the following steps were written against a screen that does not exist,
+and a half-run script that reports success is worse than one that refuses.
 .Sh KEYBINDINGS
 These chords are the defaults.
 Each one is an action with a name, so
@@ -300,6 +363,14 @@ hunk once it has none
 Go to definition (LSP)
 .It Sy Ctrl+K
 Hover: type and docs under the cursor (LSP)
+.It Sy ( "," )
+Signature help: typing
+.Sy (
+inside a call, or
+.Sy ,
+between arguments, puts the overload's parameter list on the bottom row with the
+parameter the caret is in highlighted. Any other key, or a caret that moves on,
+takes the row away
 .It Sy Shift+F12
 Find references (LSP)
 .It Sy Ctrl+Alt+O
