@@ -5,9 +5,18 @@ package ptyterm
 import (
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 )
+
+// InterpretsInput reports whether the pty on this platform parses the bytes a
+// terminal writes into it. ConPTY is a console host rather than a raw pipe:
+// it reads the input stream as a terminal would, which is why a program that
+// switches its input mode (private mode 9001, win32 records) has to be
+// answered in that mode — the request only means something here. A Unix pty
+// hands the bytes straight to the program, so it is always plain VT text.
+const InterpretsInput = runtime.GOOS == "windows"
 
 type Options struct {
 	Command string   // executable path; empty selects the platform default shell

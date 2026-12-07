@@ -28,6 +28,7 @@ import (
 
 	"github.com/hinshun/vt10x"
 
+	"dmed/internal/keyseq"
 	"dmed/internal/ptyterm"
 )
 
@@ -61,6 +62,11 @@ type Session struct {
 
 	mu      sync.Mutex
 	sawByte bool
+
+	// win32 is the input mode the editor asked for, tracked from its output:
+	// after `CSI ? 9001 h` a terminal owes the editor key records, and escape
+	// sequences it keeps writing are typed into the buffer as text.
+	win32 keyseq.Win32Input
 
 	exitErr chan error
 }
@@ -122,6 +128,7 @@ func Start(t *testing.T, o Options) *Session {
 				s.mu.Lock()
 				s.sawByte = true
 				s.mu.Unlock()
+				s.win32.Scan(buf[:n])
 				_, _ = vt.Write(buf[:n])
 			}
 			if rerr != nil {
@@ -217,7 +224,10 @@ func (s *Session) Type(text string) {
 func (s *Session) Press(chords ...string) {
 	s.t.Helper()
 	for _, name := range chords {
-		b, ok := encodeChord(name)
+		s.mu.Lock()
+		record := s.win32.Enabled()
+		s.mu.Unlock()
+		b, ok := keyseq.EncodeFor(name, ptyterm.InterpretsInput && record)
 		if !ok {
 			s.t.Fatalf("the harness has no encoding for chord %q", name)
 		}

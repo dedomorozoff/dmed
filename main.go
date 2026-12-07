@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"dmed/internal/editor"
+	"dmed/internal/execscript"
 	"dmed/internal/setup"
 	"dmed/internal/syntax"
 	"dmed/internal/update"
@@ -62,6 +63,8 @@ func main() {
 			fmt.Println("       dmed update       check GitHub for a newer release and install it")
 			fmt.Println("       dmed --dump-keys  print the key cheat sheet the editor shows (md|roff|actions)")
 			fmt.Println("       dmed --dump-tokens  print the syntax token names a [theme] rule may name")
+			fmt.Println("       dmed --exec \"<script>\" [dir | files...]  drive the editor from a script and exit")
+			fmt.Println("       dmed --exec-file <path> [dir | files...]  the same, with the script read from a file")
 			return
 		case "--dump-keys":
 			format := "md"
@@ -77,6 +80,25 @@ func main() {
 			return
 		case "--dump-tokens":
 			fmt.Print(syntax.DumpTokens())
+			return
+		case "--exec", "--exec-file":
+			// The script is the argument right after the flag; everything
+			// else is the editor's own (a directory, files), so a script
+			// drives the editor exactly as the shell would have opened it.
+			if len(os.Args) < 3 {
+				fmt.Fprintf(os.Stderr, "usage: dmed %s <script> [dir | files...]\n", os.Args[1])
+				os.Exit(2)
+			}
+			src := os.Args[2]
+			if os.Args[1] == "--exec-file" {
+				b, err := os.ReadFile(src)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "dmed %s: %v\n", os.Args[1], err)
+					os.Exit(1)
+				}
+				src = string(b)
+			}
+			runExec(src, os.Args[3:])
 			return
 		case "-v", "--version":
 			fmt.Printf("dmed %s\n", version)
@@ -98,6 +120,21 @@ func main() {
 	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// runExec parses a script and drives a real editor with it. The editor is this
+// same binary in a pty: an agent that can press a chord and read the frame is
+// testing the shipped program, not a model of it.
+func runExec(src string, args []string) {
+	steps, err := execscript.Parse(src)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dmed --exec: %v\n", err)
+		os.Exit(1)
+	}
+	if err := execscript.Run(steps, execscript.Options{Args: args, Out: os.Stdout, Err: os.Stderr}); err != nil {
+		fmt.Fprintf(os.Stderr, "dmed --exec: %v\n", err)
 		os.Exit(1)
 	}
 }
