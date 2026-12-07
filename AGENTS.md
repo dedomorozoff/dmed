@@ -281,7 +281,16 @@ The code is split into focused internal packages:
   says whether it is in the index. Clicking a header stages or unstages that
   whole section (`a`/`u` do it from the keys), and `buildGitRows` keeps the
   cursor on the same path as a file crosses over — staging a file must not send
-  the selection back to the top), `diffview.go`, `sqlite_view.go` (SQLite browser: table
+  the selection back to the top. Every left rail — tree, git, agents — opens
+  with `railTitle`: a band carrying the panel's glyph, its name and its count,
+  and closes each row with `gitRailSep`, the same rule the tree draws, in the
+  focus colour. That costs one row of list height: `treeEntryRows`,
+  `gitListHeight`, `gitLogListHeight`, `gitBranchListHeight` and
+  `agentListHeight` all subtract it, and every hit test counts rows from `y-2`
+  instead of `y-1`. A rail with nothing to list says so through
+  `railEmptyLine` ("working tree clean", "no tasks") rather than showing a
+  blank column, which reads as a broken panel rather than an empty one),
+  `diffview.go`, `sqlite_view.go` (SQLite browser: table
   strip + paged row grid, immediate cell edits through `internal/sqlitedb`),
   `imageview.go` (picture tabs: ASCII/half-block render via
   `internal/imgprev`, empty buffer + decoded frames, read-only key

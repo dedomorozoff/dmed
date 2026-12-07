@@ -32,6 +32,7 @@ var (
 	curMatchStyle     = lipgloss.NewStyle().Background(lipgloss.Color("226")).Foreground(lipgloss.Color("0")).Bold(true)
 	gitAddStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Bold(true)
 	gitModStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
+	railSectionStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("252")).Bold(true)
 	gitDelStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 	diagErrStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 	diagWarnStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
@@ -931,7 +932,7 @@ func (m Model) tabBar() string {
 
 func (m Model) treePanel(h int) []string {
 	inner := m.cfg.UI.TreeWidth - 1
-	entryRows := h
+	entryRows := m.treeEntryRows(h)
 	if entryRows < 0 {
 		entryRows = 0
 	}
@@ -944,8 +945,11 @@ func (m Model) treePanel(h int) []string {
 		sepStyle = treeSepFocusStyle
 	}
 	sep := sepStyle.Render(m.g.vline)
-	rows := make([]string, 0, h)
-	for row := 0; row < entryRows; row++ {
+	rows := []string{m.railTitle(m.cfg.UI.TreeWidth, m.g.iconTree, m.t("tree.title"), 0, m.treeFocus, sep)}
+	if len(m.treeRows) == 0 && h > 1 {
+		rows = append(rows, m.railEmptyLine(m.cfg.UI.TreeWidth, m.t("tree.empty"), sep))
+	}
+	for row := 0; row < entryRows && len(rows) < h; row++ {
 		i := off + row
 		var cell string
 		if i < len(m.treeRows) {
@@ -1372,6 +1376,50 @@ func (m Model) fitPath(p string, w int) string {
 	return m.g.ellipsis + string(r[len(r)-(w-1):])
 }
 
+// gitRailSep is the rail's right edge, the same rule the project tree draws and
+// in the same focus colour: a panel and its neighbour should read as two rooms
+// of one house, not as a list that floated in from nowhere.
+func (m Model) gitRailSep() string {
+	style := treeSepStyle
+	if m.gitFocus {
+		style = treeSepFocusStyle
+	}
+	return style.Render(m.g.vline)
+}
+
+// railTitle paints the row every left rail starts with: the panel's glyph, its
+// name, and what it is counting. It is a band, not a line of text — the same
+// reverse of the tab strip the active tab wears — so the eye can tell where the
+// panel begins without counting columns.
+func (m Model) railTitle(w int, icon, label string, count int, focused bool, sep string) string {
+	name := icon + " " + strings.ToUpper(label)
+	if count > 0 {
+		name += " " + fmt.Sprint(count)
+	}
+	room := w - 1 // the trailing rule
+	if runes := []rune(name); len(runes) > room {
+		name = string(runes[:room])
+	}
+	if pad := room - lipgloss.Width(name); pad > 0 {
+		name += strings.Repeat(" ", pad)
+	}
+	style := statusStyle
+	if focused {
+		style = statusHiStyle
+	}
+	return style.Render(name) + sep
+}
+
+// railEmptyLine is what a panel says when it has nothing to list. An empty rail
+// with a title reads as "nothing here yet"; without one it reads as broken.
+func (m Model) railEmptyLine(w int, text, sep string) string {
+	line := " " + text
+	if pad := w - 1 - lipgloss.Width(line); pad > 0 {
+		line += strings.Repeat(" ", pad)
+	}
+	return hintStyle.Render(line) + sep
+}
+
 func (m Model) gitPanel(h int) []string {
 	if m.gitMode == gitModeLog {
 		return m.gitLogPanel(h)
@@ -1379,7 +1427,11 @@ func (m Model) gitPanel(h int) []string {
 	if m.gitMode == gitModeBranch {
 		return m.branchPanel(h)
 	}
-	rows := make([]string, 0, h)
+	sep := m.gitRailSep()
+	rows := []string{m.railTitle(gitPanelWidth, m.g.iconGit, m.t("git.title"), len(m.gitFiles), m.gitFocus, sep)}
+	if len(m.gitRows) == 0 {
+		rows = append(rows, m.railEmptyLine(gitPanelWidth, m.t("git.clean"), sep))
+	}
 	start := m.gitOffset
 	end := start + m.gitListHeight()
 	for i := start; i < end && len(rows) < h; i++ {
@@ -1419,10 +1471,10 @@ func (m Model) gitPanel(h int) []string {
 			styled := " " + gitModStyle.Render(string(mark)) + " " + path
 			cell = styled + strings.Repeat(" ", max(0, gitPanelWidth-1-lipgloss.Width(styled)))
 		}
-		rows = append(rows, cell+" ")
+		rows = append(rows, cell+sep)
 	}
 	for len(rows) < h {
-		rows = append(rows, strings.Repeat(" ", gitPanelWidth))
+		rows = append(rows, strings.Repeat(" ", gitPanelWidth-1)+sep)
 	}
 	return rows
 }
@@ -1436,18 +1488,19 @@ func (m Model) gitSectionHeader(r gitRow) string {
 		key = m.t("git.section_staged")
 	}
 	label := m.g.collapse + " " + key + " " + fmt.Sprint(r.count)
-	room := gitPanelWidth - 3
+	room := gitPanelWidth - 2
 	if runes := []rune(label); len(runes) > room {
 		label = string(runes[:room])
 	}
 	if pad := room - lipgloss.Width(label); pad > 0 {
 		label += strings.Repeat(" ", pad)
 	}
-	return hintStyle.Render(m.g.vline) + " " + statusHiStyle.Render(label)
+	return " " + railSectionStyle.Render(label) + m.gitRailSep()
 }
 
 func (m Model) gitLogPanel(h int) []string {
-	rows := make([]string, 0, h)
+	sep := m.gitRailSep()
+	rows := []string{m.railTitle(gitPanelWidth, m.g.iconGit, m.t("git.log_title"), len(m.gitLogEntries), m.gitFocus, sep)}
 	start := m.gitLogOffset
 	end := min(start+m.gitLogListHeight(), len(m.gitLogEntries))
 	for i := start; i < end && len(rows) < h; i++ {
@@ -1473,15 +1526,15 @@ func (m Model) gitLogPanel(h int) []string {
 		}
 
 		if i == m.gitLogSel {
-			rows = append(rows, statusHiStyle.Render(first))
-			rows = append(rows, statusHiStyle.Render(second))
+			rows = append(rows, statusHiStyle.Render(first)+sep)
+			rows = append(rows, statusHiStyle.Render(second)+sep)
 		} else {
-			rows = append(rows, first)
-			rows = append(rows, second)
+			rows = append(rows, first+sep)
+			rows = append(rows, second+sep)
 		}
 	}
 	for len(rows) < h {
-		rows = append(rows, strings.Repeat(" ", gitPanelWidth))
+		rows = append(rows, strings.Repeat(" ", gitPanelWidth-1)+sep)
 	}
 	return rows
 }

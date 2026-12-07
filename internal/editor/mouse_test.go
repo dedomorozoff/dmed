@@ -62,9 +62,9 @@ func TestDoubleClickActivatesTreeItem(t *testing.T) {
 	m.width, m.height = 100, 24
 
 	// Double-click the file row (b.txt is index 1 in the tree: dirs first).
-	// Entries start right of the vertical button rail (3 columns).
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 2})
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 2})
+	// Row 1 is the panel's title band, so the entries start on the next one.
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 3})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 3})
 
 	if m.activeTab().path != filepath.Join(root, "b.txt") {
 		t.Fatalf("double-click on file must open it, got %q", m.activeTab().path)
@@ -161,8 +161,8 @@ func TestTreeRailClickSelects(t *testing.T) {
 		t.Fatalf("tree rows = %v, want at least 2", m.treeRows)
 	}
 
-	// Click the second rail row: selects it and focuses the tree.
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 2})
+	// Click the second entry: one row down is the title band, so y=3.
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 3})
 	if m.treeSel != 1 {
 		t.Fatalf("treeSel = %d, want 1", m.treeSel)
 	}
@@ -197,12 +197,12 @@ func TestGitRailClickSelects(t *testing.T) {
 	if len(m.gitFiles) < 2 {
 		t.Skipf("git status must list two modified files, got %v", m.gitFiles)
 	}
-	// Row 0 is the Changes header; the files follow it in path order.
+	// Row 0 is the panel title, row 1 the Changes header; the files follow.
 	if m.gitRows[0].kind != gitRowSection {
 		t.Fatalf("first row must be the section header, got %+v", m.gitRows[0])
 	}
 
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 3})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 4})
 	if fs, _, ok := m.gitSelFile(); !ok || fs.Path != "extra.go" {
 		t.Fatalf("click on the second file row must select extra.go, got %q (ok=%v)", fs.Path, ok)
 	}
@@ -228,13 +228,13 @@ func TestGitRailClickSelects(t *testing.T) {
 	// a header click stages the whole section on purpose.
 	m.chatOpen = false
 	m.chatFocus = false
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 2})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 3})
 	if !m.gitFocus {
 		t.Fatal("rail click must refocus the git panel")
 	}
 
 	// Select the long file (code.go) whose diff is tall enough to scroll.
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 2})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 3})
 	if fs, _, ok := m.gitSelFile(); !ok || fs.Path != "code.go" {
 		t.Fatalf("click on the first file row must select code.go, got %q (ok=%v)", fs.Path, ok)
 	}
@@ -330,8 +330,8 @@ func TestGitRailHeaderClickStagesTheSection(t *testing.T) {
 	}
 
 	// The header is the section's button, the way a +/- pair on its right is
-	// elsewhere: one click stages everything under it.
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 1})
+	// elsewhere: one click stages everything under it. Row 0 is the title.
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 2})
 	staged := 0
 	for _, fs := range m.gitFiles {
 		if fs.IsStaged() {
@@ -346,7 +346,7 @@ func TestGitRailHeaderClickStagesTheSection(t *testing.T) {
 	}
 
 	// Clicking the Staged header empties the index again.
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 1})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: 5, Y: 2})
 	for _, fs := range m.gitFiles {
 		if fs.IsStaged() {
 			t.Fatalf("header click on Staged must unstage everything, still staged: %+v", fs)

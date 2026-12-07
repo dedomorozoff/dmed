@@ -355,7 +355,8 @@ func (m Model) agentListHeight() int {
 	if h < 1 {
 		h = 1
 	}
-	return h
+	// The title band takes the first row.
+	return h - 1
 }
 
 // agentPanel renders the left sidebar rail with the task list.
@@ -374,7 +375,12 @@ func (m Model) agentPanel(h int) []string {
 	}
 
 	rows := make([]string, 0, h)
-	max := m.agentOffset + h
+	sep := m.gitRailSep()
+	rows = append(rows, m.railTitle(gitPanelWidth, m.g.iconChat, m.t("agent.title"), len(tasks), m.agentFocus, sep))
+	if len(tasks) == 0 && h > 1 {
+		rows = append(rows, m.railEmptyLine(gitPanelWidth, m.t("agent.empty_tasks"), sep))
+	}
+	max := m.agentOffset + h - 1
 	for i := m.agentOffset; i < len(tasks) && i < max; i++ {
 		t := tasks[i]
 		sel := i == m.agentSel
@@ -407,15 +413,15 @@ func (m Model) agentPanel(h int) []string {
 		if pad < 0 {
 			pad = 0
 		}
-		line += strings.Repeat(" ", pad) + " "
+		line += strings.Repeat(" ", pad)
 		if sel {
-			rows = append(rows, statusHiStyle.Render(line))
+			rows = append(rows, statusHiStyle.Render(line)+sep)
 		} else {
-			rows = append(rows, line)
+			rows = append(rows, line+sep)
 		}
 	}
 	for len(rows) < h {
-		rows = append(rows, strings.Repeat(" ", gitPanelWidth))
+		rows = append(rows, strings.Repeat(" ", gitPanelWidth-1)+sep)
 	}
 	return rows
 }

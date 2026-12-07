@@ -151,7 +151,8 @@ func (m Model) treeEntryRows(h int) int {
 	if h <= 0 {
 		return 0
 	}
-	return h
+	// The first row is the panel's title band, not an entry.
+	return h - 1
 }
 
 func (m *Model) clampTreeScroll(h int) {

@@ -418,7 +418,8 @@ func (m *Model) clickLeftRail(x, y int) tea.Cmd {
 		m.chatFocus = false
 		switch m.gitMode {
 		case gitModeStatus:
-			idx := m.gitOffset + (y - 1)
+			// Row 0 is the panel title; the list starts under it.
+			idx := m.gitOffset + (y - 2)
 			if idx >= 0 && idx < len(m.gitRows) {
 				if m.gitRows[idx].kind == gitRowSection {
 					// A header is the section's button: clicking it stages or
@@ -440,7 +441,7 @@ func (m *Model) clickLeftRail(x, y int) tea.Cmd {
 			}
 			m.gitDiffFocused = false
 		case gitModeLog:
-			idx := m.gitLogOffset + (y-1)/2
+			idx := m.gitLogOffset + (y-2)/2
 			if idx >= 0 && idx < len(m.gitLogEntries) {
 				m.gitLogSel = idx
 				m.clampGitLogScroll()
@@ -448,14 +449,14 @@ func (m *Model) clickLeftRail(x, y int) tea.Cmd {
 			}
 			m.gitDiffFocused = false
 		case gitModeBranch:
-			idx := m.gitBranchOffset + (y - 1)
+			idx := m.gitBranchOffset + (y - 2)
 			if idx >= 0 && idx < len(m.gitBranchList) {
 				m.gitBranchSel = idx
 				m.clampGitBranchScroll()
 			}
 		}
 	case m.sidebarOn():
-		idx := m.treeOffset + (y - 1)
+		idx := m.treeOffset + (y - 2)
 		if idx >= 0 && idx < len(m.treeRows) {
 			m.treeSel = idx
 			m.treeFocus = true

@@ -828,8 +828,8 @@ func TestGitBranchPanelScrollReachesLast(t *testing.T) {
 	m.clampGitBranchScroll()
 
 	h := m.viewHeight()
-	if want := len(list) - h; m.gitBranchOffset != want {
-		t.Fatalf("offset=%d want %d (list=%d h=%d)", m.gitBranchOffset, want, len(list), h)
+	if want := len(list) - m.gitBranchListHeight(); m.gitBranchOffset != want {
+		t.Fatalf("offset=%d want %d (list=%d listH=%d)", m.gitBranchOffset, want, len(list), m.gitBranchListHeight())
 	}
 
 	rows := m.branchPanel(h)
@@ -1119,4 +1119,29 @@ func TestGitPanelFileChangedOnBothSidesIsListedTwice(t *testing.T) {
 		t.Fatalf("expected two headers and two rows, got %+v", m.gitRows)
 	}
 	_ = dir
+}
+
+// The rail is not an anonymous list: it opens with a band carrying the panel's
+// name, and it says so when there is nothing to list.
+func TestGitPanelTitleAndCleanState(t *testing.T) {
+	_, f := initTestGitRepo(t)
+
+	m := New(f)
+	m.width, m.height = 80, 24
+	m.openGitPanel()
+
+	rows := plainRows(m.View().Content)
+	joined := strings.Join(rows, "\n")
+	if !strings.Contains(joined, "GIT") {
+		t.Fatalf("git rail must carry its title band:\n%s", joined)
+	}
+	if !strings.Contains(joined, "working tree clean") {
+		t.Fatalf("a clean tree must say so instead of showing an empty panel:\n%s", joined)
+	}
+	// The band is the first row of the rail: nothing of the change list may
+	// scroll above it. The row also carries the editor's first line, so the
+	// check is that the name sits inside the rail's columns.
+	if first := rows[1]; !strings.Contains(first[:min(gitPanelWidth, len(first))], "GIT") {
+		t.Fatalf("title band must be the rail's first row, got %q", first)
+	}
 }

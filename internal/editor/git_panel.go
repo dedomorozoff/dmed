@@ -238,8 +238,11 @@ func (m *Model) repoForCur() *vcs.Repo {
 
 func (m Model) gitListHeight() int {
 	n := len(m.gitRows)
-	if room := m.viewHeight(); n > room {
+	if room := m.viewHeight() - 1; n > room {
 		n = room
+	}
+	if n < 0 {
+		n = 0
 	}
 	return n
 }
@@ -334,8 +337,11 @@ func (m *Model) refreshGitLog() {
 func (m Model) gitLogListHeight() int {
 	// Each log entry takes 2 rows (hash+subject + author+time)
 	n := len(m.gitLogEntries) * 2
-	if room := m.viewHeight(); n > room {
+	if room := m.viewHeight() - 1; n > room {
 		n = room
+	}
+	if n < 0 {
+		n = 0
 	}
 	return n
 }
@@ -465,8 +471,11 @@ func (m Model) gitBranchListHeight() int {
 	if n == 0 {
 		n = 1 // at least one blank row
 	}
-	if room := m.viewHeight(); n > room {
+	if room := m.viewHeight() - 1; n > room {
 		n = room
+	}
+	if n < 0 {
+		n = 0
 	}
 	return n
 }
@@ -492,7 +501,8 @@ func (m *Model) clampGitBranchScroll() {
 }
 
 func (m *Model) branchPanel(h int) []string {
-	rows := make([]string, 0, h)
+	sep := m.gitRailSep()
+	rows := []string{m.railTitle(gitPanelWidth, m.g.iconGit, m.t("git.branches_title"), len(m.gitBranchList), m.gitFocus, sep)}
 	cur := ""
 	if r := m.repoForCur(); r != nil {
 		cur = r.Branch()
@@ -525,10 +535,10 @@ func (m *Model) branchPanel(h int) []string {
 		default:
 			cell = line
 		}
-		rows = append(rows, cell+" ")
+		rows = append(rows, cell+sep)
 	}
 	for len(rows) < h {
-		rows = append(rows, strings.Repeat(" ", gitPanelWidth))
+		rows = append(rows, strings.Repeat(" ", gitPanelWidth-1)+sep)
 	}
 	return rows
 }

@@ -326,3 +326,21 @@ func TestAgentPanelFocusToggle(t *testing.T) {
 		t.Fatalf("esc must close the panel: open=%v focus=%v", m.agentOpen, m.agentFocus)
 	}
 }
+
+func TestAgentPanelTitleAndEmptyState(t *testing.T) {
+	f := writeTemp(t, t.TempDir(), "a.txt", "x\n")
+	m := New(f)
+	m.width, m.height = 80, 24
+	m.agentQueue = agent.NewQueue(nil)
+	m.agentOpen = true
+	m.agentFocus = true
+
+	rows := plainRows(m.View().Content)
+	band := strings.Join(rows, "\n")
+	if !strings.Contains(band, "AGENTS") {
+		t.Fatalf("agent rail must carry its title band:\n%s", band)
+	}
+	if !strings.Contains(band, "no tasks") {
+		t.Fatalf("an empty queue must say so instead of showing a blank rail:\n%s", band)
+	}
+}

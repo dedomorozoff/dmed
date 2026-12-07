@@ -1362,6 +1362,12 @@ rows now (`gitRows`), a section header is one of them and stages or unstages its
 whole section when clicked, and a file changed on both sides is listed under
 both sections. It was the cheapest half of "the panel reads like a workflow
 instead of like `git status` output".
+
+**Panel chrome (2026-12-07):** every left rail now opens with a title band
+(glyph, name, count) and is closed against the editor by a rule in the focus
+colour, and an empty panel states that it is empty. This is the visual half of
+the same complaint: a rail without a header is an anonymous list, and a panel
+that lists nothing looks broken rather than idle.
 | Tab pin-on-reclick, drag reorder, right-click menu | yes | click, MRU cycle, close | skip — `Ctrl+Tab` and the finder answer it without a mouse |
 | Menu bar, nerd-font icons, JSON themes (88), settings form, welcome page | yes | palette, cheatsheet, `[theme]`, `.dmed.conf` | skip — each costs the ASCII fallback or a second place to configure one thing |
 

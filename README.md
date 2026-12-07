@@ -59,7 +59,7 @@ into is exactly where you cannot `apt install` a toolchain.
 
 ### Files & Project
 
-- **Project tree** (`Ctrl+B`/`F9`): fold/unfold dirs, new file/folder (`n`/`N`), rename (`r`), duplicate (`d`), delete/trash (`Delete`/`t`), file names stay readable at any depth or panel width
+- **Project tree** (`Ctrl+B`/`F9`): the rail opens with its own title band, and every rail (tree, git, agents) is closed against the editor by a rule that brightens with focus; when a panel has nothing to list it says so ("working tree clean", "no tasks") instead of showing a blank column. Fold/unfold dirs, new file/folder (`n`/`N`), rename (`r`), duplicate (`d`), delete/trash (`Delete`/`t`), file names stay readable at any depth or panel width
 - **fsnotify watcher**: external changes offer reload/auto-merge; renamed files keep tabs
 - **Sessions**: open files restore across restarts
 - Config wired through `.dmed.conf` (INI, hot-reload on save)
