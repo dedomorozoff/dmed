@@ -215,21 +215,30 @@ func (m *Model) handleQuitConfirm(s string, msg tea.KeyPressMsg) tea.Cmd {
 			m.startSavePrompt()
 			return nil
 		}
-		m.saveActive()
+		closeOnly := m.quitTab
+		cmd := m.saveActive()
+		if len(m.formatSavePaths) > 0 {
+			// [editor] format_on_save: the bytes are not on disk yet, so the
+			// quit waits for the formatter with everything it owes remembered.
+			m.deferQuit = !closeOnly
+			m.deferCloseTab = closeOnly
+			m.deferClosePath = t.path
+			m.quitConfirm = false
+			m.pendingQuit = false
+			m.quitTab = false
+			return cmd
+		}
 		if t.buf.Dirty() {
 			m.quitConfirm = false
 			m.pendingQuit = false
 			m.quitTab = false
 			m.msg = m.t("msg.save_failed_gen")
-			if m.quitTab {
-				m.quitTab = false
-			}
 			return nil
 		}
 		m.quitConfirm = false
 		m.pendingQuit = false
 		m.quitTab = false
-		if m.quitTab {
+		if closeOnly {
 			// Just close the tab after saving
 			cmd := m.closeTab()
 			if cmd == nil {
@@ -241,10 +250,11 @@ func (m *Model) handleQuitConfirm(s string, msg tea.KeyPressMsg) tea.Cmd {
 		m.shutdown()
 		return tea.Quit
 	case "quit-confirm.decline":
+		closeOnly := m.quitTab
 		m.quitConfirm = false
 		m.pendingQuit = false
 		m.quitTab = false
-		if m.quitTab {
+		if closeOnly {
 			// Close the tab without saving
 			cmd := m.closeTab()
 			if cmd == nil {
@@ -331,12 +341,34 @@ func (m *Model) closeActiveTab() tea.Cmd {
 	return cmd
 }
 
-func (m *Model) saveActive() {
+// saveActive saves the active tab, running the language server's formatter
+// first when [editor] format_on_save is on. The write waits for the formatter
+// answer because a file written before the edits land would hold bytes the
+// human never saw — and formatting afterwards would make Ctrl+S non-atomic.
+// The returned command delivers that answer; with formatting off it is nil and
+// the file is on disk when this returns.
+func (m *Model) saveActive() tea.Cmd {
 	t := m.cur()
 	if t.path == "" {
 		m.msg = m.t("msg.cannot_save")
-		return
+		return nil
 	}
+	if m.cfg.Editor.FormatOnSave && t.buf.Dirty() {
+		if cmd, ok := m.lspFormatRequest(t); ok {
+			if m.formatSavePaths == nil {
+				m.formatSavePaths = make(map[string]bool)
+			}
+			m.formatSavePaths[t.path] = true
+			m.msg = m.t("msg.saving_formatted")
+			return cmd
+		}
+	}
+	m.saveTab(t)
+	return nil
+}
+
+// saveTab writes one tab's bytes and marks it saved.
+func (m *Model) saveTab(t *tab) {
 	text := m.textForDisk(t)
 	if err := os.WriteFile(t.path, []byte(text), 0o644); err != nil {
 		m.msg = m.t("msg.save_failed", err.Error())
@@ -347,4 +379,64 @@ func (m *Model) saveActive() {
 	if m.plugins != nil {
 		m.plugins.Emit(m, "save")
 	}
+}
+
+// finishFormatSave writes the tab the deferred save was waiting on, then runs
+// the quit the human had already confirmed before the formatter answered. The
+// tab is looked up by path: the reply can land after the human switched tabs,
+// and writing through a stale pointer would save the wrong buffer — or another
+// file's formatter answer would finish this save before its own edits arrived.
+func (m *Model) finishFormatSave(path string) tea.Cmd {
+	if !m.formatSavePaths[path] {
+		return nil
+	}
+	delete(m.formatSavePaths, path)
+	if path == "" {
+		return nil
+	}
+	for i := range m.tabs {
+		if m.tabs[i].path == path {
+			m.saveTab(&m.tabs[i])
+			break
+		}
+	}
+	return m.runDeferredQuit()
+}
+
+// runDeferredQuit finishes a quit-confirm answer whose save was waiting on the
+// formatter. It waits for every pending save to land first: quitting with a
+// write still in flight loses exactly the edit the human just agreed to save.
+// Without a deferred answer it does nothing.
+func (m *Model) runDeferredQuit() tea.Cmd {
+	if len(m.formatSavePaths) > 0 {
+		return nil
+	}
+	quit, closeTab, path := m.deferQuit, m.deferCloseTab, m.deferClosePath
+	m.deferQuit, m.deferCloseTab, m.deferClosePath = false, false, ""
+	if closeTab {
+		if idx := m.tabIndexByPath(path); idx >= 0 {
+			m.setActiveTab(idx)
+		}
+		cmd := m.closeTab()
+		if cmd == nil {
+			return nil
+		}
+		m.shutdown()
+		return cmd
+	}
+	if quit {
+		m.shutdown()
+		return tea.Quit
+	}
+	return nil
+}
+
+// tabIndexByPath finds an open tab by path, or -1.
+func (m *Model) tabIndexByPath(path string) int {
+	for i := range m.tabs {
+		if m.tabs[i].path == path {
+			return i
+		}
+	}
+	return -1
 }

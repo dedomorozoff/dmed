@@ -1346,13 +1346,25 @@ point of writing them down is not to plan the same work twice.
       the active overload's parameter list on the bottom prompt row. The client,
       the trigger rule and the row all exist (`hover`, `completion`).
       Done 2026-12-07 — see the paragraph below.
-- [ ] **Range formatting and format on save** — a selection goes through
+- [x] **Range formatting and format on save** — a selection goes through
       `textDocument/rangeFormatting`, and `[editor] format_on_save` runs the
       document formatter on `Ctrl+S` the way an agent's proposal already gets
       its `.editorconfig` policy.
-- [ ] **Inline diagnostic squiggles** — the gutter marks and the problems panel
+      Done 2026-12-08: `Ctrl+Alt+L` formats the selection when there is one and
+      the server declares `documentRangeFormattingProvider`, the document
+      otherwise. `format_on_save` makes the save *wait* for the formatter — the
+      edits land in the buffer, then the write — so the file on disk is the file
+      that was reviewed; a formatter that fails still saves and says why. A
+      quit confirmed while the formatter runs finishes when the bytes are on
+      disk.
+- [x] **Inline diagnostic squiggles** — the gutter marks and the problems panel
       are there; the underline in the line is not, and it is what makes a typo
       visible without looking left.
+      Done 2026-12-08: `diagSpans` maps a diagnostic range onto the row (a
+      multi-line range clamps, a zero-width one marks a cell), and the run
+      painter wraps the marked cells in SGR 4:3 + 58;5;n. The server also starts
+      from the highlight pass now, so a diagnostic does not wait for a
+      completion request to exist.
 - [x] **LSP server stderr** — a server that starts and dies is silent today;
       only a *missing* one gets an install hint. Log the command and stderr per
       server (`lsp:<name>`) and let the status bar open that log.
@@ -1387,8 +1399,8 @@ What it has that we do not, and what each gap is worth:
 | Feature | ttt | dmEd today | Verdict |
 |---|---|---|---|
 | Signature help | on `(` and `,` | on `(` and `,`, on the bottom row | took it (2026-12-07) |
-| Range formatting, format on save | LSP or an external formatter | document formatting only (`Ctrl+Alt+F`) | take |
-| Inline diagnostic squiggles | curly underline in the line | gutter marks, problems panel, `Alt+E` walk | take |
+| Range formatting, format on save | LSP or an external formatter | document formatting only (`Ctrl+Alt+F`) | took it (2026-12-08): `Ctrl+Alt+L` formats the selection through `rangeFormatting`, `[editor] format_on_save` formats before the write |
+| Inline diagnostic squiggles | curly underline in the line | the underline in the severity colour (4:3, falling back to a plain underline), and the server starts on open | took (2026-12-08) |
 | LSP server stderr and state | status glyph, `lsp:<server>` output panel | the exit is reported on its own with the server's first stderr line; **LSP: Server Log** opens the tail in the text panel | took (2026-12-08) |
 | Search include/exclude globs | two glob fields beside the query | query only (smart case + regex) | take |
 | Open at a position from the shell | `ttt file.go:42:5`, several folders, `--workspace` | `dmed file.go:42:5`; one root | took the `:line[:col]` (2026-12-08) |

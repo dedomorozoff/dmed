@@ -20,6 +20,42 @@ func TestLSPHelperProcess(t *testing.T) {
 	os.Exit(2)
 }
 
+// A file whose highlight pass has landed starts its language server by itself:
+// the gutter marks and the squiggles must not wait for a completion request.
+// The server here is the fake one from lsp_log_e2e_test.go, which dies at once —
+// what matters is that it was spawned at all, without a keystroke.
+func TestSyntaxPassStartsTheServer(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Skipf("no test binary path: %v", err)
+	}
+	if strings.ContainsAny(exe, " \t") {
+		t.Skip("the test binary path holds a space; [lsp] lines are space-split")
+	}
+	t.Setenv("DMED_EDITOR_FAKE_LSP", "1")
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.py")
+	if err := os.WriteFile(file, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := New(dir, file)
+	m.width, m.height = 120, 30
+	m.EnableLSPOnOpen()
+	m.cfg.LSP.Enabled = true
+	m.cfg.LSP.Languages = map[string]string{"python": exe + " -test.run=TestLSPHelperProcess"}
+	if m.lspClient != nil {
+		t.Fatal("a client existed before the highlight pass")
+	}
+
+	next, _ := m.Update(syntaxReadyMsg{tabIdx: m.activeTabIndex(), text: m.cur().buf.Text(), complete: true})
+	m = next.(Model)
+	if m.lspClient == nil {
+		t.Fatal("the highlight pass did not start the configured server")
+	}
+	_ = m.lspClient.Close()
+}
+
 // TestCrashingServerReachesTheStatusLine is the feature end to end: a [lsp]
 // line names the server, the server starts, prints and dies, and the editor's
 // own report — not a test's synthetic message — lands in the model.

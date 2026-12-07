@@ -66,17 +66,7 @@ func parseWorkspaceSymbolCapability(res json.RawMessage) bool {
 	if err := json.Unmarshal(res, &out); err != nil {
 		return false
 	}
-	raw := out.Capabilities.WorkspaceSymbolProvider
-	if len(raw) == 0 {
-		return false
-	}
-	var enabled bool
-	if err := json.Unmarshal(raw, &enabled); err == nil {
-		return enabled
-	}
-	// An object of options: presence is the answer.
-	var opts map[string]interface{}
-	return json.Unmarshal(raw, &opts) == nil
+	return capabilityPresent(out.Capabilities.WorkspaceSymbolProvider)
 }
 
 // rawWorkspaceSymbol is the wire shape: flat SymbolInformation / WorkspaceSymbol

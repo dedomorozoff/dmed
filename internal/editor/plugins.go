@@ -78,7 +78,12 @@ func (m *Model) Cursor() (int, int) { return m.cur().buf.CurLine(), m.cur().buf.
 func (m *Model) SetCursor(l, c int) { m.cur().buf.SetCursor(l, c) }
 func (m *Model) Insert(s string)    { m.cur().buf.InsertText(s) }
 func (m *Model) Status(msg string)  { m.msg = msg }
-func (m *Model) Save()              { m.saveActive() }
+
+// Save is the plugin API's save. It writes at once and skips the
+// [editor] format_on_save round trip: Lua has no way to wait for a tea.Cmd,
+// and dropping the command would leave the buffer unwritten — the one outcome
+// a save must never have.
+func (m *Model) Save() { m.saveTab(m.cur()) }
 
 // pluginDirs returns the plugin directories to search, in load order:
 // global ~/.dmed/plugins first (or $DMED_PLUGIN_DIR for tests), then the

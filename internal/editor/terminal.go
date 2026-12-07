@@ -19,7 +19,12 @@ import (
 
 // Bottom terminal panel backed by a real PTY and a small ANSI screen emulator.
 
-var ansiRe = regexp.MustCompile("\x1b(?:\\[[0-9;?]*[ -/]*[@-~]|][^\x07]*(?:\x07|\x1b\\\\)|[@-Z\\\\-_])")
+// ansiRe matches one escape sequence. The CSI parameter class is the whole of
+// 0x30–0x3F, not just digits and semicolons: an SGR with sub-parameters (4:3,
+// the curly underline) carries a colon, and a regex that stops at the colon
+// leaves half the sequence on screen — which is how a styled underline used to
+// leak into every stripANSI comparison.
+var ansiRe = regexp.MustCompile("\x1b(?:\\[[\x30-\x3f]*[ -/]*[@-~]|][^\x07]*(?:\x07|\x1b\\\\)|[@-Z\\\\-_])")
 
 func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
 

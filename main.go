@@ -33,6 +33,7 @@ func run() (err error) {
 	}()
 	model := editor.New(os.Args[1:]...)
 	model.ApplyTerminalCompat()
+	model.EnableLSPOnOpen()
 	model.Version = version
 
 	// Enable Win32 input mode on terminals that support it (Windows Terminal / ConPTY),

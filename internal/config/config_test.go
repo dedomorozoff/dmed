@@ -192,6 +192,34 @@ func TestLoadStickyScroll(t *testing.T) {
 	}
 }
 
+func TestLoadFormatOnSave(t *testing.T) {
+	cfg := Defaults()
+	if cfg.Editor.FormatOnSave {
+		t.Error("format_on_save must be off unless the file asks for it")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	if err := os.WriteFile(path, []byte("[editor]\nformat_on_save = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadFile(path, &cfg)
+	if !cfg.Editor.FormatOnSave {
+		t.Error("format_on_save = false, want the file's true")
+	}
+	found := false
+	for _, s := range Settings(cfg) {
+		if s.Section == "editor" && s.Key == "format_on_save" {
+			found = true
+			if s.Value != "true" {
+				t.Errorf("format_on_save setting = %q, want true", s.Value)
+			}
+		}
+	}
+	if !found {
+		t.Error("Settings does not list format_on_save")
+	}
+}
+
 func TestLoadRunSection(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".dmed.conf")

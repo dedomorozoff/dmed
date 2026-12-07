@@ -1,9 +1,12 @@
 package lsp
 
 import (
+	"bufio"
 	"bytes"
+	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -53,6 +56,150 @@ func TestParseFormatEdits(t *testing.T) {
 	}
 	if parseFormatEdits(json.RawMessage("{broken"), abs) != nil {
 		t.Fatal("a malformed reply must mean no edits, not a crash")
+	}
+}
+
+// TestRangeFormatWire pins the request shape: textDocument/rangeFormatting
+// carries the range it was given (not a bare position like code actions) and
+// the same options the whole-document request sends.
+func TestRangeFormatWire(t *testing.T) {
+	r := &recWC{}
+	c := clientWithWriter(r)
+	done := make(chan struct{})
+	go func() {
+		_, _ = c.RangeFormat("main.go", 2, 4, 6, 1)
+		close(done)
+	}()
+	// Wait for the request to reach the wire, then unblock the caller the way
+	// a dying server would: a test must not sit in the 60s call timeout.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !strings.Contains(r.buf.String(), "rangeFormatting") {
+		time.Sleep(5 * time.Millisecond)
+	}
+	c.closePending()
+	<-done
+
+	frame := r.buf.String()
+	i := strings.LastIndex(frame, "\r\n\r\n")
+	if i < 0 {
+		t.Fatalf("no framed request on the wire: %q", frame)
+	}
+	var req struct {
+		Method string `json:"method"`
+		Params struct {
+			Range struct {
+				Start struct{ Line, Character int } `json:"start"`
+				End   struct{ Line, Character int } `json:"end"`
+			} `json:"range"`
+			Options map[string]interface{} `json:"options"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(frame[i+4:]), &req); err != nil {
+		t.Fatalf("request body is not JSON: %v (%q)", err, frame[i+4:])
+	}
+	if req.Method != "textDocument/rangeFormatting" {
+		t.Fatalf("method = %q", req.Method)
+	}
+	got := req.Params.Range
+	if got.Start.Line != 2 || got.Start.Character != 4 || got.End.Line != 6 || got.End.Character != 1 {
+		t.Fatalf("range = %+v, want 2:4..6:1", got)
+	}
+	if _, ok := req.Params.Options["tabSize"]; !ok {
+		t.Fatalf("options missing their tab size: %+v", req.Params.Options)
+	}
+}
+
+// TestParseRangeFormattingCapability pins the three shapes the protocol allows:
+// true, an options object, and no declaration at all. A server that does not
+// declare it must not be asked: the request would come back as an error.
+func TestParseRangeFormattingCapability(t *testing.T) {
+	cases := []struct {
+		name string
+		res  string
+		want bool
+	}{
+		{"bool true", `{"capabilities":{"documentRangeFormattingProvider":true}}`, true},
+		{"bool false", `{"capabilities":{"documentRangeFormattingProvider":false}}`, false},
+		{"options object", `{"capabilities":{"documentRangeFormattingProvider":{"workDoneProgress":true}}}`, true},
+		{"absent", `{"capabilities":{"documentFormattingProvider":true}}`, false},
+		{"empty reply", ``, false},
+		{"garbage", `{broken`, false},
+	}
+	for _, c := range cases {
+		if got := parseRangeFormattingCapability(json.RawMessage(c.res)); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestInitializeStoresRangeFormatting drives the whole handshake over pipes: the
+// capability has to arrive through initialize, not just parse in isolation —
+// readLoop, the pending-call map and the atomic are all part of the contract.
+func TestInitializeStoresRangeFormatting(t *testing.T) {
+	reqR, reqW := io.Pipe()
+	resR, resW := io.Pipe()
+	c := &Client{
+		stdin:    reqW,
+		stdout:   resR,
+		initDone: make(chan struct{}),
+		pending:  make(map[int64]chan json.RawMessage),
+		opened:   make(map[string]bool),
+		versions: make(map[string]int),
+	}
+	go c.readLoop()
+	t.Cleanup(func() {
+		_ = reqW.Close()
+		_ = resR.Close()
+		_ = resW.Close()
+	})
+
+	go func() {
+		r := bufio.NewReader(reqR)
+		for {
+			length := 0
+			for {
+				line, err := r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				line = strings.TrimRight(line, "\r\n")
+				if line == "" {
+					break
+				}
+				if strings.HasPrefix(strings.ToLower(line), "content-length:") {
+					length, _ = strconv.Atoi(strings.TrimSpace(strings.SplitN(line, ":", 2)[1]))
+				}
+			}
+			body := make([]byte, length)
+			if _, err := io.ReadFull(r, body); err != nil {
+				return
+			}
+			var req struct {
+				ID     int64  `json:"id"`
+				Method string `json:"method"`
+			}
+			if json.Unmarshal(body, &req) != nil || req.ID == 0 {
+				continue // a notification: nothing to answer
+			}
+			if req.Method != "initialize" {
+				continue
+			}
+			reply := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"capabilities":{"documentRangeFormattingProvider":{"workDoneProgress":true},"documentFormattingProvider":true}}}`, req.ID)
+			_, _ = fmt.Fprintf(resW, "Content-Length: %d\r\n\r\n%s", len(reply), reply)
+		}
+	}()
+
+	c.initialize()
+	select {
+	case <-c.initDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("initialize never closed the handshake gate")
+	}
+	if !c.SupportsRangeFormatting() {
+		t.Fatal("the server declared documentRangeFormattingProvider; the client must ask for ranges")
+	}
+	if c.workspaceSymbols.Load() {
+		t.Fatal("workspace symbols were never declared and must stay off")
 	}
 }
 

@@ -383,9 +383,24 @@ Find references (LSP)
 Document outline (LSP)
 .It Sy Ctrl+Alt+T
 Search a symbol by name across the project (LSP workspace symbols)
+.It Sy Ctrl+Alt+L
+Format with the language server: the document, or only the selection when there
+is one. The result lands in the buffer unsaved, and
+.Sy Ctrl+S
+keeps it;
+.Sy Ctrl+Alt+F
+is the legacy chord. A server that does not implement range formatting formats
+the whole document instead
+.It Sy Ctrl+S
+Save. With
+.Sy format_on_save
+the language server formats first and the write waits for its answer, so the
+bytes on disk are the bytes that were reviewed
 .It Sy Ctrl+Alt+E
 Problems panel: diagnostics of every open file, the locations a failed task printed
-and the line each failing test reported
+and the line each failing test reported. A diagnostic is also underlined in the
+line itself, in its severity's colour (a curly underline where the terminal can
+draw one), so a typo is visible without looking at the gutter
 .It Sy Ctrl+Alt+B
 Run a project task: the [run] entries, then what the project markers suggest
 .It Sy Ctrl+Alt+S
@@ -437,6 +452,14 @@ section recolours single tokens over whichever style is named.
 Show line numbers (default: true).
 .It Sy word_wrap Ns = Ns Ar bool
 Wrap long lines to the pane width (default: false; Alt+Z toggles).
+.It Sy sticky_scroll Ns = Ns Ar bool
+Pin the enclosing block headers above the viewport while the pane is scrolled
+into a block (default: true; Alt+V toggles).
+.It Sy format_on_save Ns = Ns Ar bool
+Run the language server's formatter before Ctrl+S writes the file (default:
+false). The write waits for the formatter's answer, and a formatter that fails
+does not lose the save: the buffer is written as it stands and the failure is
+reported on the status line.
 .It Sy skipped_dirs Ns = Ns Ar list
 Comma-separated directories to skip in tree/finder
 (default: .git,node_modules).

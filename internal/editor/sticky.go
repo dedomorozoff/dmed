@@ -154,7 +154,7 @@ func (m Model) renderStickyRow(p *pane, t *tab, ln, gw, foldW, contentW int, syn
 		out.WriteString(" ")
 	}
 	pp := *p
-	out.WriteString(m.renderLine(&pp, t, ln, contentW, false, syntaxLines, true))
+	out.WriteString(m.renderLineDiags(&pp, t, ln, contentW, false, syntaxLines, true, nil))
 	return out.String()
 }
 

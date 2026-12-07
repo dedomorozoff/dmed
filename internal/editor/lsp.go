@@ -650,56 +650,105 @@ func (m *Model) applyWorkspaceEdit(edit *lsp.WorkspaceEdit) int {
 	return n
 }
 
-// lspFormatMsg carries the async full-document format result.
+// lspFormatMsg carries the async format result. ranged says the request was
+// made for a selection (and the server can answer one), so the status line can
+// name what was laid out.
 type lspFormatMsg struct {
-	edit *lsp.WorkspaceEdit
-	err  error
+	edit   *lsp.WorkspaceEdit
+	err    error
+	path   string // the file the request was made for
+	ranged bool
 }
 
-// lspFormatCmd asks the server for a whole-document format of the current
-// buffer (textDocument/formatting): layout is the server's job - gofmt via
-// gopls, prettier via the TypeScript server, and so on. The buffer stays
-// dirty: the layout lands in the buffer, saving stays with the human.
+// lspFormatCmd asks the server to lay the current buffer out: the selection
+// when there is one and the server implements textDocument/rangeFormatting,
+// the whole document otherwise. Layout is the server's job — gofmt via gopls,
+// prettier via the TypeScript server. The buffer stays dirty: saving stays with
+// the human.
 func (m *Model) lspFormatCmd() tea.Cmd {
-	t := m.cur()
+	if cmd, ok := m.lspFormatRequest(m.cur()); ok {
+		return cmd
+	}
+	m.msg = m.t("msg.no_lsp")
+	return nil
+}
+
+// lspFormatRequest builds the background request for a format of t, or reports
+// false when no server is configured or installed. The caller decides what a
+// missing server means to the human: the reformat chord says so, a save just
+// writes the file.
+func (m *Model) lspFormatRequest(t *tab) (tea.Cmd, bool) {
 	if t == nil || t.path == "" {
-		return nil
+		return nil, false
 	}
 	cmd, _, lang := m.lspResolve(strings.ToLower(filepath.Ext(t.path)))
 	if cmd == "" {
-		m.msg = m.t("msg.no_lsp")
-		return nil
+		return nil, false
 	}
 	if m.lspClient == nil {
 		m.ensureLSP()
 	}
 	if m.lspClient == nil {
-		m.msg = m.t("msg.no_lsp")
-		return nil
+		return nil, false
 	}
 	c := m.lspClient
 	path := t.path
 	text := t.buf.Text()
+	// The selection is snapshotted on the UI thread; whether it can be sent as
+	// a range is decided in the background, after the initialize handshake —
+	// the capability is only known then, and asking for a range a server never
+	// declared comes back as an error.
+	hasSel := t.buf.HasSelection()
+	sl, sc, el, ec := t.buf.SelectionRange()
 	return func() tea.Msg {
 		_ = c.EnsureOpened(path, lang, text)
-		edits, err := c.Format(path)
-		return lspFormatMsg{edit: edits, err: err}
-	}
+		// The server's copy is only as fresh as the last request (typing does
+		// not stream didChange), and a formatter that answers for older text
+		// would hand back edits describing a file that no longer exists —
+		// applying those is how an unsaved line survives a format. Sync first.
+		c.DidChange(path, text, 1)
+		ranged := hasSel && c.SupportsRangeFormatting()
+		var edits *lsp.WorkspaceEdit
+		var err error
+		if ranged {
+			edits, err = c.RangeFormat(path, sl, sc, el, ec)
+		} else {
+			edits, err = c.Format(path)
+		}
+		return lspFormatMsg{edit: edits, err: err, path: path, ranged: ranged}
+	}, true
 }
 
 // handleLspFormatMsg applies the format edit to the buffer (or every file of a
-// multi-file reply) and reports how much changed.
-func (m *Model) handleLspFormatMsg(msg lspFormatMsg) {
+// multi-file reply) and reports how much changed. A save that was waiting for
+// the formatter is finished here, and the quit it was part of runs with it.
+func (m *Model) handleLspFormatMsg(msg lspFormatMsg) tea.Cmd {
+	saving := m.formatSavePaths[msg.path]
 	if msg.err != nil {
 		m.msg = m.t("msg.lsp_format_err", msg.err.Error())
-		return
+		if saving {
+			cmd := m.finishFormatSave(msg.path)
+			// The write sets "saved"; a formatter that failed is the more
+			// important fact and stays on the status line.
+			m.msg = m.t("msg.lsp_format_err", msg.err.Error())
+			return cmd
+		}
+		return nil
 	}
 	n := m.applyWorkspaceEdit(msg.edit)
+	if saving {
+		return m.finishFormatSave(msg.path)
+	}
 	if n == 0 {
 		m.msg = m.t("msg.lsp_format_clean")
-		return
+		return nil
+	}
+	if msg.ranged {
+		m.msg = m.t("msg.lsp_range_format_ok", n)
+		return nil
 	}
 	m.msg = m.t("msg.lsp_format_ok", n)
+	return nil
 }
 
 // startLspActionsCmd asks the server for code actions at the cursor.

@@ -159,7 +159,17 @@ The code is split into focused internal packages:
   `Ctrl+Tab` cycle over the pane's recency order — the walk freezes the order it
   derived on the first press and focuses through `setPaneTabQuiet`, because a walk
   that recorded each tab it left would reorder the list under itself and ping-pong
-  between two tabs),
+  between two tabs. A save with `[editor] format_on_save` is two steps, not one:
+  `saveActive` asks the formatter and records the tab in `formatSavePaths`, the
+  reply applies the edits and `finishFormatSave` writes — because a file written
+  first and formatted after would hold bytes nobody reviewed. The pending saves
+  are a *set* and the reply names its own path: two tabs can be waiting at once,
+  and one file's formatter answer must never finish another's save. A quit
+  confirmed while that request is in flight is remembered in
+  `deferQuit`/`deferCloseTab`/`deferClosePath` and runs once every pending write
+  is on disk; a formatter that fails still saves, and
+  `tab.Save` (the plugin API) writes at once, since Lua cannot wait for a
+  `tea.Cmd`),
   `prompt.go` (bottom prompts, including go-to-line), `search.go` (in-file
   find/replace), `projectsearch.go` (Find in Project: the streamed scan, the
   generation stamp and the hit panel), `projectreplace.go` (Replace in
@@ -313,7 +323,10 @@ The code is split into focused internal packages:
   stays quiet; `showLspLog` opens the tail in the shared text panel under its
   own `hoverLabel`, and the panel is preferred live, because a wedged server
   explains itself before it exits. Never report a death only from a failed
-  request: the callback is what makes it visible without one), `view.go`'s
+  request: the callback is what makes it visible without one. The spawn itself
+  is triggered by the first highlight pass of a file (`syntaxReadyMsg`), not by
+  the first completion: the gutter marks and the squiggles are the reason a
+  client exists, and a diagnostic you have to ask for is not a diagnostic), `view.go`'s
   shared text panel (`hoverPanel`) is the one panel for both the hover and the
   log — and it takes its rows out of the editor through `hoverExtraRows`,
   capped at `hoverBudget` (half the terminal), the way every other docked panel
@@ -477,12 +490,17 @@ The code is split into focused internal packages:
   interpreter and skips when PHP/Xdebug is absent — keep it, the mock engine
   cannot catch this class of drift. Set `DMED_DBGP_DEBUG=1` to trace the wire.
 - `internal/lsp/` — JSON-RPC 2.0 LSP client over stdin/stdout (diagnostics,
-  definition, rename, code actions, formatting via textDocument/formatting,
+  definition, rename, code actions, formatting via textDocument/formatting and
+  textDocument/rangeFormatting,
   signature help via textDocument/signatureHelp, didOpen/didChange); wired into
-  autocompletion, the gutter, the palette and the Ctrl+Alt+Q/R/F chords. Reply
+  autocompletion, the gutter, the palette and the Ctrl+Alt+Q/R/L chords. Reply
   shapes differ per method: rename and code actions return WorkspaceEdit maps,
   formatting a bare TextEdit array — `parseWorkspaceEdit` and
-  `parseFormatEdits` cover them separately. Signature help has its own two:
+  `parseFormatEdits` cover them separately, the two format requests share it.
+  Range formatting is gated on the server's declared
+  `documentRangeFormattingProvider` (`capabilityPresent` reads the bool-or-
+  options shape the protocol allows): a server without it would answer with an
+  error, and the document formatter still lays the selection out. Signature help has its own two:
   a parameter label is a string or `[start,end]` offsets into the signature
   label, documentation is a string or a `{kind,value}` markup object, and
   `activeParameter` sits on the help *or* on one overload (the overload wins).
@@ -723,6 +741,16 @@ Conventions:
   pass that is dropped when the text moved on.
 - Lines are painted in runs of equal style, not character by character: a
   lipgloss render per character was thousands of calls per frame.
+- The same rule decides how the diagnostic squiggle is drawn: **not**
+  with a lipgloss underline, because lipgloss routes every rune of an
+  underlined string through its own `Styled` call (it gives spaces a separate
+  style), which is the per-character painting the run splitter exists to avoid.
+  The painter wraps the marked run in two raw SGR sequences instead — `4:3`
+  (curly; a terminal that knows only `4` draws a straight line) and `58;5;n` for
+  the underline colour, which is not the token's foreground. It follows that
+  `stripANSI` must accept colon sub-parameters in a CSI: a regex that stopped at
+  the colon left half the sequence behind and pushed the text out of every
+  stripped comparison.
 - A docked panel must take its rows out of `viewHeight` before it paints them
   (`m10PanelExtraRows`, `hoverExtraRows`, …): `View` joins the rows and lets the
   terminal keep what fits, so a panel that forgets its reservation does not

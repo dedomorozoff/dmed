@@ -326,6 +326,12 @@ type Model struct {
 	// pluginPumpMsg here asks the UI thread to run the waiting Lua.
 	pluginCh  chan tea.Msg
 	lspClient *lsp.Client
+	// autoLSP starts the active file's language server once its first complete
+	// highlight pass lands, so the gutter marks and the squiggles exist without
+	// a completion request. It is off in a model a test built by hand: the
+	// program entry turns it on (EnableLSPOnOpen), and a unit test driving
+	// Update must not spawn gopls.
+	autoLSP bool
 	// lspGen stamps every server the editor spawns, so a death report from a
 	// client it already replaced (a restart, a config change) is dropped
 	// instead of reporting a corpse as the current server.
@@ -903,6 +909,18 @@ type Model struct {
 	quitConfirm bool
 	quitTab     bool // true if confirming close of a single tab (not quit)
 	pendingQuit bool
+	// formatSavePaths is the set of tabs whose save is waiting for the language
+	// server's formatter ([editor] format_on_save): the write happens when the
+	// edits land, or when the formatter fails — a broken formatter must not
+	// lose a Ctrl+S. More than one tab can wait at once (a save on one tab,
+	// then another), so the pending paths are a set: the reply names its own
+	// file, and a save must never be finished by another file's answer.
+	// deferQuit/deferCloseTab are the quit-confirm answer that save owes; they
+	// run once the bytes are on disk.
+	formatSavePaths map[string]bool
+	deferQuit       bool
+	deferCloseTab   bool
+	deferClosePath  string // the tab the deferred "save and close" was asked for
 
 	// Agent background tasks (M4)
 	agentQueue   *agent.Queue
@@ -1132,6 +1150,13 @@ func New(paths ...string) Model {
 	}
 	return m
 }
+
+// EnableLSPOnOpen asks the editor to start the active file's language server
+// as soon as a complete highlight pass lands. The program entry calls it; a
+// model a test built by hand stays quiet, so driving Update in a unit test
+// never spawns gopls (there may be none installed, and the test is about
+// something else entirely).
+func (m *Model) EnableLSPOnOpen() { m.autoLSP = true }
 
 func (m Model) baseDir() string {
 	if m.root != "" {
@@ -1442,6 +1467,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A background pass landed: keep it if it still matches the buffer
 		// and arm the waiter for the next one.
 		m.applySyntax(msg)
+		// The first complete pass is the moment a file is genuinely open and
+		// readable: start its language server here rather than waiting for a
+		// completion request. The gutter marks and the squiggles are the reason
+		// a client exists, and a diagnostic you have to ask for is not a
+		// diagnostic. ensureLSP is idempotent and returns at once when a client
+		// is up. Only the real program sets autoLSP, so a unit test that drives
+		// Update never spawns gopls.
+		if m.autoLSP && msg.complete {
+			m.ensureLSP()
+		}
 		return m, waitForSyntax(m.syntaxCh)
 	case pluginPumpMsg:
 		// The pump: every Lua work a background goroutine queued (bus events,
@@ -1879,7 +1914,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case agentUndoMsg:
 		m.handleAgentUndoMsg(msg)
 	case lspFormatMsg:
-		m.handleLspFormatMsg(msg)
+		if cmd := m.handleLspFormatMsg(msg); cmd != nil {
+			return m, cmd
+		}
 	case lspInstallResultMsg:
 		m.handleLspInstallResult(msg)
 	case pluginStoreMsg:

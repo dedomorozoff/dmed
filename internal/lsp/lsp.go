@@ -73,6 +73,11 @@ type Client struct {
 	// back either as an error or, worse, as an empty list that reads like "no
 	// symbols in this project".
 	workspaceSymbols atomic.Bool
+	// rangeFormatting is the server's answer to documentRangeFormattingProvider.
+	// Without it a selection is formatted by the whole-document request
+	// instead, which still lays the selection out — the request is just wider
+	// than the one the human made.
+	rangeFormatting atomic.Bool
 }
 
 type rpcRequest struct {
@@ -185,10 +190,11 @@ func (c *Client) initialize() {
 		"rootUri":   c.rootURI,
 		"capabilities": map[string]interface{}{
 			"textDocument": map[string]interface{}{
-				"definition": map[string]interface{}{"dynamicRegistration": false},
-				"hover":      map[string]interface{}{"dynamicRegistration": false},
-				"formatting": map[string]interface{}{"dynamicRegistration": false},
-				"completion": map[string]interface{}{"dynamicRegistration": false},
+				"definition":      map[string]interface{}{"dynamicRegistration": false},
+				"hover":           map[string]interface{}{"dynamicRegistration": false},
+				"formatting":      map[string]interface{}{"dynamicRegistration": false},
+				"rangeFormatting": map[string]interface{}{"dynamicRegistration": false},
+				"completion":      map[string]interface{}{"dynamicRegistration": false},
 			},
 			"workspace": map[string]interface{}{
 				"symbol": map[string]interface{}{"dynamicRegistration": false},
@@ -197,6 +203,7 @@ func (c *Client) initialize() {
 	}
 	res, _ := c.call("initialize", params)
 	c.workspaceSymbols.Store(parseWorkspaceSymbolCapability(res))
+	c.rangeFormatting.Store(parseRangeFormattingCapability(res))
 	_ = c.notify("initialized", map[string]interface{}{})
 	// Only now may other messages (didOpen/didChange/completion) be written:
 	// gopls accepts them only after the initialize handshake, and messages that
@@ -1153,6 +1160,72 @@ func parseWorkspaceEdit(res json.RawMessage) *WorkspaceEdit {
 	return out
 }
 
+// SupportsRangeFormatting reports whether the server declared
+// documentRangeFormattingProvider. A server that did not gets no
+// rangeFormatting request: the answer would be an error, and the editor can
+// still format the whole document instead.
+func (c *Client) SupportsRangeFormatting() bool { return c.rangeFormatting.Load() }
+
+// parseRangeFormattingCapability reads documentRangeFormattingProvider, which
+// the protocol allows to be a plain `true` or an options object. Presence of
+// the object is the answer; an absent or false field is a no.
+func parseRangeFormattingCapability(res json.RawMessage) bool {
+	if len(res) == 0 {
+		return false
+	}
+	var out struct {
+		Capabilities struct {
+			DocumentRangeFormattingProvider json.RawMessage `json:"documentRangeFormattingProvider"`
+		} `json:"capabilities"`
+	}
+	if err := json.Unmarshal(res, &out); err != nil {
+		return false
+	}
+	return capabilityPresent(out.Capabilities.DocumentRangeFormattingProvider)
+}
+
+// capabilityPresent answers a capability that is either a bool or an options
+// object: `false` and absence both mean no, anything else means yes.
+func capabilityPresent(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var enabled bool
+	if err := json.Unmarshal(raw, &enabled); err == nil {
+		return enabled
+	}
+	var opts map[string]interface{}
+	return json.Unmarshal(raw, &opts) == nil
+}
+
+// RangeFormat asks the server to lay out the given range (line/col in runes,
+// the same units every other request here sends). The reply is the bare
+// TextEdit array documentFormatting carries, so it parses the same way.
+func (c *Client) RangeFormat(path string, startLine, startCol, endLine, endCol int) (*WorkspaceEdit, error) {
+	abs, _ := filepath.Abs(path)
+	res, err := c.call("textDocument/rangeFormatting", map[string]interface{}{
+		"textDocument": map[string]interface{}{
+			"uri": pathToURI(abs),
+		},
+		"range": map[string]interface{}{
+			"start": map[string]int{"line": startLine, "character": startCol},
+			"end":   map[string]int{"line": endLine, "character": endCol},
+		},
+		"options": formattingOptions(),
+	})
+	if err != nil || len(res) == 0 {
+		return nil, err
+	}
+	return parseFormatEdits(res, abs), nil
+}
+
+// formattingOptions is what both format requests send: the server lays the text
+// out with the options here, and the file's own .editorconfig policy is applied
+// when the buffer is written, not by the formatter.
+func formattingOptions() map[string]interface{} {
+	return map[string]interface{}{"tabSize": 4, "insertSpaces": false}
+}
+
 // Format asks the server for the edits that lay the whole document out
 // (documentFormattingProvider: gofmt via gopls, prettier via typescript-
 // language-server, and every other server that implements the request). The
@@ -1164,10 +1237,7 @@ func (c *Client) Format(path string) (*WorkspaceEdit, error) {
 		"textDocument": map[string]interface{}{
 			"uri": pathToURI(abs),
 		},
-		"options": map[string]interface{}{
-			"tabSize":      4,
-			"insertSpaces": false,
-		},
+		"options": formattingOptions(),
 	})
 	if err != nil || len(res) == 0 {
 		return nil, err

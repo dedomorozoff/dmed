@@ -665,7 +665,7 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 
 		if continuation {
 			// Wrapped continuation row: blank gutter, content segment only.
-			rows[row] = strings.Repeat(" ", gw) + m.renderLineWrap(p, t, ln, segStart, segEnd, active, syntaxLines)
+			rows[row] = strings.Repeat(" ", gw) + m.renderLineWrap(p, t, ln, segStart, segEnd, active, syntaxLines, tabDiags)
 			continue
 		}
 
@@ -766,7 +766,7 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 					// Only overlay ghost on blank/gap rows to avoid obscuring real code.
 					rows[row] = gutStr + ghostStyle.Render(ghost)
 				} else {
-					rows[row] = gutStr + m.renderLine(p, t, ln, contentW, active, syntaxLines, false)
+					rows[row] = gutStr + m.renderLineDiags(p, t, ln, contentW, active, syntaxLines, false, tabDiags)
 				}
 				continue
 			}
@@ -777,9 +777,9 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 			continue
 		}
 		if wrap {
-			rows[row] = gutStr + m.renderLineWrap(p, t, ln, segStart, segEnd, active, syntaxLines)
+			rows[row] = gutStr + m.renderLineWrap(p, t, ln, segStart, segEnd, active, syntaxLines, tabDiags)
 		} else {
-			rows[row] = gutStr + m.renderLine(p, t, ln, contentW, active, syntaxLines, false)
+			rows[row] = gutStr + m.renderLineDiags(p, t, ln, contentW, active, syntaxLines, false, tabDiags)
 			rows[row] = m.appendBlame(rows[row], t, diff, ln, contentW)
 		}
 	}
@@ -847,13 +847,13 @@ func relWhen(t time.Time) string {
 
 // renderLineWrap renders one wrap segment (expanded rune range [segStart,
 // segEnd)) of a buffer line as its own screen row.
-func (m Model) renderLineWrap(p *pane, t *tab, ln, segStart, segEnd int, activePane bool, syntaxLines []syntax.HighlightedLine) string {
+func (m Model) renderLineWrap(p *pane, t *tab, ln, segStart, segEnd int, activePane bool, syntaxLines []syntax.HighlightedLine, diags []lsp.Diagnostic) string {
 	if ln < 0 || ln >= t.buf.LineCount() || segEnd <= segStart {
 		return ""
 	}
 	pp := *p
 	pp.offsetX = segStart
-	return m.renderLine(&pp, t, ln, segEnd-segStart, activePane, syntaxLines, false)
+	return m.renderLineDiags(&pp, t, ln, segEnd-segStart, activePane, syntaxLines, false, diags)
 }
 
 // diagMarkFor returns the gutter marker for a line given the file's
@@ -2681,7 +2681,142 @@ func styleKey(tokens []syntax.Token, i int) int {
 	return 1000
 }
 
+// diagSpan is one diagnostic's range on one display line, in expanded-cell
+// coordinates, with the severity that decides the colour of the underline.
+type diagSpan struct {
+	start int
+	end   int
+	sev   int
+}
+
+// diagSpans maps a file's diagnostics onto one line. A range that spans
+// several lines is clamped to the ones this row covers, and a zero-width range
+// (a caret between two tokens, which servers send for "here is the problem")
+// still marks one cell: an underline of nothing is the one thing a reader
+// cannot see.
+func diagSpans(diags []lsp.Diagnostic, ln int, rawToExp []int, rawLen int) []diagSpan {
+	if len(diags) == 0 || len(rawToExp) == 0 {
+		return nil
+	}
+	var out []diagSpan
+	for _, d := range diags {
+		startLine, endLine := d.Line, d.EndLine
+		if endLine < startLine {
+			// A server that leaves EndLine out means a single line.
+			endLine = startLine
+		}
+		if ln < startLine || ln > endLine {
+			continue
+		}
+		c0, c1 := 0, rawLen
+		if ln == startLine {
+			c0 = d.Col
+		}
+		if ln == endLine {
+			c1 = d.EndCol
+		}
+		if c0 < 0 {
+			c0 = 0
+		}
+		if c0 > rawLen {
+			c0 = rawLen
+		}
+		if c1 < c0 {
+			c1 = c0
+		}
+		if c1 > rawLen {
+			c1 = rawLen
+		}
+		if c0 == c1 {
+			// Zero width: mark the character the position points at.
+			if c1 < rawLen {
+				c1++
+			} else if c0 > 0 {
+				c0--
+			}
+		}
+		if c0 == c1 {
+			continue // an empty line has no cell to mark
+		}
+		sev := d.Severity
+		if sev < 1 || sev > 4 {
+			// The LSP makes severity optional; a diagnostic with none is still
+			// a complaint, and drawing it as a hint would undersell it.
+			sev = 1
+		}
+		out = append(out, diagSpan{start: rawToExp[c0], end: rawToExp[c1], sev: sev})
+	}
+	return out
+}
+
+// diagSpansForCell reports the worst severity covering a cell, 0 when none
+// does. "Worst" is the lowest number: an error under a warning keeps its red.
+func diagSpansForCell(spans []diagSpan, i int) int {
+	sev := 0
+	for _, s := range spans {
+		if i < s.start || i >= s.end {
+			continue
+		}
+		if sev == 0 || s.sev < sev {
+			sev = s.sev
+		}
+	}
+	return sev
+}
+
+// squiggleColorIndex is the urgency colour shared by the gutter mark and the
+// in-line underline, so the same error is one red in both places.
+func squiggleColorIndex(sev int) string {
+	switch sev {
+	case 2:
+		return "214"
+	case 3, 4:
+		return "111"
+	}
+	return "196"
+}
+
+// The squiggle is two raw SGR sequences wrapped around an already-rendered run,
+// not a lipgloss underline: a lipgloss style with an underline set routes every
+// *rune* of the string through its own Styled call (it has to, to give spaces a
+// separate style), which is exactly the per-character painting the run
+// splitter exists to avoid. 4:3 is a curly underline — terminals that know only
+// SGR 4 draw a straight one, and the colour is what carries the meaning there.
+// 58 is the underline's own colour, so a red squiggle under a green string
+// stays red instead of borrowing the token's foreground.
+const (
+	squiggleUnderline = "\x1b[4:3m"
+	squiggleAxisReset = "\x1b[24m"
+)
+
+func squiggleOn(sev int) string {
+	return squiggleUnderline + "\x1b[58;5;" + squiggleColorIndex(sev) + "m"
+}
+
+func squiggleOff() string { return "\x1b[59m" + squiggleAxisReset }
+
+// renderLine paints one buffer line with the squiggles its file's diagnostics
+// ask for. The pane loop has the diagnostics already and calls renderLineDiags
+// directly, so a screen of forty rows does not resolve the same path forty
+// times.
 func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLines []syntax.HighlightedLine, pinned bool) string {
+	return m.renderLineDiags(p, t, ln, w, activePane, syntaxLines, pinned, m.diagsForTab(t))
+}
+
+// diagsForTab is the diagnostics list of one file, keyed by its absolute path
+// the way the diagnostic channel stores it.
+func (m Model) diagsForTab(t *tab) []lsp.Diagnostic {
+	if t == nil || t.path == "" {
+		return nil
+	}
+	abs, err := filepath.Abs(t.path)
+	if err != nil {
+		return nil
+	}
+	return m.diags[abs]
+}
+
+func (m Model) renderLineDiags(p *pane, t *tab, ln, w int, activePane bool, syntaxLines []syntax.HighlightedLine, pinned bool, diags []lsp.Diagnostic) string {
 	if w <= 0 || ln >= t.buf.LineCount() {
 		return ""
 	}
@@ -2738,6 +2873,14 @@ func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLin
 		}
 	}
 	rawToExp[len(raw)] = len(exp)
+
+	// The squiggles are computed once per row, in expanded coordinates, and
+	// then looked up per cell: a diagnostic range is a span of the buffer, not
+	// of the screen, so the window below does not have to reconsider it.
+	var spans []diagSpan
+	if !pinned && len(diags) > 0 {
+		spans = diagSpans(diags, ln, rawToExp, len(raw))
+	}
 
 	// Apply the execution-point line highlight under the existing syntax
 	// foreground so the stopped line glows without muting its colors.
@@ -2851,12 +2994,30 @@ func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLin
 	// Paint the line in runs of equal style: a lipgloss render per character
 	// costs thousands of calls per frame, a render per run a handful.
 	var out strings.Builder
+	// writeRun paints one run of equal style, with the squiggle wrapped around
+	// it when the run carries a diagnostic.
+	writeRun := func(from, to, sev int, st lipgloss.Style) {
+		if to <= from {
+			return
+		}
+		if sev > 0 {
+			out.WriteString(squiggleOn(sev))
+		}
+		out.WriteString(st.Render(string(exp[from:to])))
+		if sev > 0 {
+			out.WriteString(squiggleOff())
+		}
+	}
 	runStart := start
 	runStyle := lipgloss.Style{}
 	runKey := 0
+	runSev := 0
 	for i := start; i < end; i++ {
 		st := expStyles[i]
 		key := styleKey(expTokens, i)
+		// A squiggle is its own run break: two cells of one token are not one
+		// run when only one of them is marked.
+		sev := diagSpansForCell(spans, i)
 
 		for _, mi := range matches {
 			if i >= mi.start && i < mi.end {
@@ -2913,17 +3074,19 @@ func (m Model) renderLine(p *pane, t *tab, ln, w int, activePane bool, syntaxLin
 		if i == start {
 			runStyle = st
 			runKey = key
+			runSev = sev
 			continue
 		}
-		if key != runKey {
-			out.WriteString(runStyle.Render(string(exp[runStart:i])))
+		if key != runKey || sev != runSev {
+			writeRun(runStart, i, runSev, runStyle)
 			runStart = i
 			runStyle = st
 			runKey = key
+			runSev = sev
 		}
 	}
 	if end > start {
-		out.WriteString(runStyle.Render(string(exp[runStart:end])))
+		writeRun(runStart, end, runSev, runStyle)
 	}
 
 	// Cursor(s) at end of line

@@ -625,10 +625,9 @@ var editorBindings = map[string]bindingDef{
 		t := m.cur()
 		if t.path == "" {
 			m.startSavePrompt()
-		} else {
-			m.saveActive()
+			return nil, true
 		}
-		return nil, true
+		return m.saveActive(), true
 	}, 0},
 	"ctrl+l": {actGotoLine, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.startGotoPrompt()
