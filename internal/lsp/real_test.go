@@ -27,7 +27,7 @@ func TestRealGoplsHoverReferencesSymbols(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := Start("gopls", nil, dir, nil)
+	c, err := Start("gopls", nil, dir, nil, nil)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}

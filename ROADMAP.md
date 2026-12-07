@@ -1353,9 +1353,12 @@ point of writing them down is not to plan the same work twice.
 - [ ] **Inline diagnostic squiggles** — the gutter marks and the problems panel
       are there; the underline in the line is not, and it is what makes a typo
       visible without looking left.
-- [ ] **LSP server stderr** — a server that starts and dies is silent today;
+- [x] **LSP server stderr** — a server that starts and dies is silent today;
       only a *missing* one gets an install hint. Log the command and stderr per
       server (`lsp:<name>`) and let the status bar open that log.
+      Done 2026-12-08 (`internal/lsp/log.go` keeps a bounded tail; the death is
+      reported as it happens through a stamped callback, and
+      "LSP: Server Log" opens the tail in the shared text panel).
 - [x] **`dmed file:line[:col]`** — one parse of an argument, so a `go test`
       failure or a CI log row opens where it points without the finder.
       Done 2026-12-08 (`internal/openpath`, and the position lands through the
@@ -1386,7 +1389,7 @@ What it has that we do not, and what each gap is worth:
 | Signature help | on `(` and `,` | on `(` and `,`, on the bottom row | took it (2026-12-07) |
 | Range formatting, format on save | LSP or an external formatter | document formatting only (`Ctrl+Alt+F`) | take |
 | Inline diagnostic squiggles | curly underline in the line | gutter marks, problems panel, `Alt+E` walk | take |
-| LSP server stderr and state | status glyph, `lsp:<server>` output panel | install hint for a *missing* server; a server that dies is silent | take |
+| LSP server stderr and state | status glyph, `lsp:<server>` output panel | the exit is reported on its own with the server's first stderr line; **LSP: Server Log** opens the tail in the text panel | took (2026-12-08) |
 | Search include/exclude globs | two glob fields beside the query | query only (smart case + regex) | take |
 | Open at a position from the shell | `ttt file.go:42:5`, several folders, `--workspace` | `dmed file.go:42:5`; one root | took the `:line[:col]` (2026-12-08) |
 | Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `--exec` — the same verbs, batch only (`--listen` still open) | took the batch form |

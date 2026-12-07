@@ -60,6 +60,14 @@ type Client struct {
 	diagMu      sync.RWMutex
 	onDiag      func(path string, diags []Diagnostic)
 	dead        atomic.Bool // the server process exited; calls fail fast
+	closing     atomic.Bool // Close was called: the exit is not a crash
+	closedLive  atomic.Bool // ...and the server was still running at that point
+	log         stderrLog
+	onExit      func(exit, log string)
+	stdoutDone  chan struct{} // closed when the protocol reader hit EOF
+	stderrDone  chan struct{} // closed when the stderr tail stopped growing
+	exitMu      sync.Mutex
+	exitText    string // how the process ended; "" while it runs
 	// workspaceSymbols is what the server answered about the capability. A
 	// server without it gets no request at all: `workspace/symbol` would come
 	// back either as an error or, worse, as an empty list that reads like "no
@@ -89,7 +97,7 @@ type rpcError struct {
 }
 
 // Start launches the language server command (e.g. "gopls") with project root.
-func Start(serverCmd string, args []string, rootDir string, onDiag func(path string, diags []Diagnostic)) (*Client, error) {
+func Start(serverCmd string, args []string, rootDir string, onDiag func(path string, diags []Diagnostic), onExit func(exit, log string)) (*Client, error) {
 	cmd := exec.Command(serverCmd, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -100,9 +108,16 @@ func Start(serverCmd string, args []string, rootDir string, onDiag func(path str
 		_ = stdin.Close()
 		return nil, err
 	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
+		return nil, err
+	}
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
+		_ = stderr.Close()
 		return nil, err
 	}
 
@@ -120,9 +135,21 @@ func Start(serverCmd string, args []string, rootDir string, onDiag func(path str
 		versions:    make(map[string]int),
 		diagnostics: make(map[string][]Diagnostic),
 		onDiag:      onDiag,
+		onExit:      onExit,
+		stdoutDone:  make(chan struct{}),
+		stderrDone:  make(chan struct{}),
 	}
 
-	go debug.CapturePanicReport(c.readLoop)
+	// The process is supervised by three goroutines: one drains stdout (the
+	// protocol), one drains stderr (the explanation), one reaps the process
+	// once both are done. Without the stderr reader a server that fails to
+	// start says nothing at all.
+	go debug.CapturePanicReport(func() {
+		defer close(c.stdoutDone)
+		c.readLoop()
+	})
+	go debug.CapturePanicReport(func() { c.captureStderr(stderr) })
+	go debug.CapturePanicReport(c.reap)
 	go debug.CapturePanicReport(c.initialize)
 
 	return c, nil
@@ -178,10 +205,19 @@ func (c *Client) initialize() {
 }
 
 func (c *Client) Close() error {
+	// Record the intent before the kill: reap reads this flag to tell a server
+	// the editor shut down from one that crashed. A client the reader already
+	// declared dead was not killed by this call, so its own exit status stands.
+	c.closedLive.Store(!c.dead.Load())
+	c.closing.Store(true)
 	_ = c.notify("exit", nil)
-	_ = c.stdin.Close()
-	_ = c.stdout.Close()
-	if c.cmd.Process != nil {
+	if c.stdin != nil {
+		_ = c.stdin.Close()
+	}
+	if c.stdout != nil {
+		_ = c.stdout.Close()
+	}
+	if c.cmd != nil && c.cmd.Process != nil {
 		_ = c.cmd.Process.Kill()
 	}
 	return nil

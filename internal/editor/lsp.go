@@ -46,6 +46,30 @@ func waitForLSPDiag(ch chan lspDiagMsg) tea.Cmd {
 	}
 }
 
+// lspExitMsg is how a language server ended: the exit status the process
+// reported and the tail of its stderr. It arrives on its own, without waiting
+// for the next completion — a server that dies is a fact about the editor, not
+// a side effect of the next request.
+type lspExitMsg struct {
+	gen    uint64
+	server string
+	exit   string
+	log    string
+}
+
+// waitForLSPExit arms the exit channel the same way the diagnostics channel is
+// armed: one message per re-arm, so a death is never lost because the UI was
+// busy painting.
+func waitForLSPExit(ch chan lspExitMsg) tea.Cmd {
+	return func() tea.Msg {
+		msg, ok := <-ch
+		if !ok {
+			return nil
+		}
+		return msg
+	}
+}
+
 // lspServerFor maps a file extension to its LSP server command + language id.
 // Empty command means no LSP support for that extension. The server is only
 // started if the binary is found on PATH, so absent servers degrade gracefully
@@ -170,7 +194,15 @@ func (m *Model) ensureLSP() {
 	if m.lspClient != nil && !m.lspClient.Alive() {
 		_ = m.lspClient.Close()
 		m.lspClient = nil
-		m.msg = m.t("msg.lsp_respawned")
+		// The respawn line carries how the previous server died when the
+		// report has landed already: the next keystroke would otherwise wipe
+		// the one explanation of why the completions went empty. The full
+		// stderr tail stays one palette action away.
+		line := m.t("msg.lsp_respawned")
+		if m.lspLogGen == m.lspGen && m.lspLogExit != "" && m.lspLogExit != "closed" {
+			line = fmt.Sprintf("%s (%s)", line, m.lspLogExit)
+		}
+		m.msg = line
 	}
 	if m.lspClient != nil {
 		return
@@ -190,10 +222,20 @@ func (m *Model) ensureLSP() {
 	if root == "" {
 		root = filepath.Dir(t.path)
 	}
+	// The generation is taken before the spawn: the exit callback can fire
+	// before Start returns (a server that dies on its first syscall), and it
+	// must carry this spawn's stamp, not the previous one's.
+	m.lspGen++
+	gen := m.lspGen
 	c, err := lsp.Start(cmd, args, root, func(path string, diags []lsp.Diagnostic) {
 		select {
 		case m.diagCh <- lspDiagMsg{path: path, diags: diags}:
 		default: // drop if the UI is backed up
+		}
+	}, func(exit, log string) {
+		select {
+		case m.lspExitCh <- lspExitMsg{gen: gen, server: filepath.Base(cmd), exit: exit, log: log}:
+		default: // a report nobody reads is better lost than a blocked reader
 		}
 	})
 	if err != nil {
@@ -353,6 +395,97 @@ func (m *Model) lspStatusMsg() {
 		return
 	}
 	m.msg = m.t("msg.lsp_active", cmd)
+}
+
+// handleLSPExit records how the current language server ended. A server the
+// editor killed itself (a respawn, a restart, a config change) is kept quiet:
+// its log is still stored for the panel, but the status bar does not announce
+// a death nobody needs to act on. A crash is announced with the first line the
+// server itself wrote, because "completions are empty" has no other
+// explanation.
+func (m *Model) handleLSPExit(msg lspExitMsg) {
+	if msg.gen != m.lspGen {
+		// A client the editor already replaced: its exit is history, and
+		// painting it over the live server's row would be a lie.
+		return
+	}
+	m.lspLogName = msg.server
+	m.lspLogExit = msg.exit
+	m.lspLogGen = msg.gen
+	m.lspLogLines = splitLogLines(msg.log)
+	if msg.exit == "closed" {
+		return
+	}
+	if first := firstLogLine(m.lspLogLines); first != "" {
+		m.msg = fmt.Sprintf(m.t("msg.lsp_exited_err"), msg.server, msg.exit, first)
+	} else {
+		m.msg = fmt.Sprintf(m.t("msg.lsp_exited"), msg.server, msg.exit)
+	}
+}
+
+// showLspLog opens the last server's stderr tail in the shared text panel. The
+// live client is preferred while it runs: a wedged server explains itself on
+// stderr long before it exits, and waiting for the death to read the log is
+// reading it too late.
+func (m *Model) showLspLog() {
+	lines := m.lspLogLines
+	exit := m.lspLogExit
+	if c := m.lspClient; c != nil {
+		if live := splitLogLines(c.Log()); len(live) > 0 {
+			lines, exit = live, c.ExitText()
+		}
+	}
+	header := m.lspLogName
+	if header == "" {
+		header = "lsp"
+	}
+	if exit != "" {
+		header = fmt.Sprintf("[%s] %s", header, exit)
+	} else {
+		header = fmt.Sprintf("[%s] running", header)
+	}
+	if len(lines) == 0 {
+		lines = []string{m.t("msg.lsp_log_empty")}
+	}
+	m.hoverText = append([]string{header, ""}, tailLines(lines, lspLogPanelRows)...)
+	m.hoverLabel = "lsp.log.title"
+	m.hoverOpen = true
+}
+
+// lspLogPanelRows is how much of the log the panel shows. It is a tail by
+// design: the cut is marked on the first row, so a long log reads as cut
+// rather than as short.
+const lspLogPanelRows = 12
+
+func splitLogLines(s string) []string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	// The panel paints its own spacing: a server's leading and trailing blank
+	// lines would otherwise read as "the log starts with an empty line".
+	s = strings.Trim(s, "\n")
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func firstLogLine(lines []string) string {
+	for _, ln := range lines {
+		if strings.TrimSpace(ln) != "" {
+			return strings.TrimSpace(ln)
+		}
+	}
+	return ""
+}
+
+// tailLines keeps the last n lines, marking the cut at the top.
+func tailLines(lines []string, n int) []string {
+	if len(lines) <= n {
+		return lines
+	}
+	dropped := len(lines) - n
+	out := make([]string, 0, n+1)
+	out = append(out, fmt.Sprintf("… %d earlier line(s)", dropped))
+	return append(out, lines[dropped:]...)
 }
 
 // restartLSP tears down the current language server (if any) so the next

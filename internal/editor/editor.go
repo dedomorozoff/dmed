@@ -324,14 +324,26 @@ type Model struct {
 	// pluginCh is the wake channel of the plugin pump: an event or a spawn
 	// completion queues in the manager (from any goroutine) and one
 	// pluginPumpMsg here asks the UI thread to run the waiting Lua.
-	pluginCh   chan tea.Msg
-	lspClient  *lsp.Client
-	diagCh     chan lspDiagMsg
-	diags      map[string][]lsp.Diagnostic
-	tabs       []tab
-	panes      []pane
-	layout     splitLayout
-	activePane int
+	pluginCh  chan tea.Msg
+	lspClient *lsp.Client
+	// lspGen stamps every server the editor spawns, so a death report from a
+	// client it already replaced (a restart, a config change) is dropped
+	// instead of reporting a corpse as the current server.
+	lspGen    uint64
+	lspExitCh chan lspExitMsg
+	diagCh    chan lspDiagMsg
+	diags     map[string][]lsp.Diagnostic
+	// lspLog* is the last server's story, kept after the client is dropped: a
+	// server that dies is exactly when the editor loses the handle that could
+	// tell you why.
+	lspLogName  string
+	lspLogExit  string
+	lspLogGen   uint64 // the spawn the log belongs to; 0 = none yet
+	lspLogLines []string
+	tabs        []tab
+	panes       []pane
+	layout      splitLayout
+	activePane  int
 	// sticky pins the enclosing block headers above the viewport while the
 	// pane is scrolled into a block. It is a view preference ([editor]
 	// sticky_scroll), initialised from the config and toggled at runtime;
@@ -483,6 +495,9 @@ type Model struct {
 	diagCursor int // index into the sorted diags of the active tab, -1 = unset
 	hoverOpen  bool
 	hoverText  []string
+	// hoverLabel names the title the shared text panel paints; empty is the
+	// hover's own title. The language server's log rides the same panel.
+	hoverLabel string
 
 	// Signature help: the parameter list of the call the caret is inside, and
 	// the generation stamp that drops a reply the caret has moved past. The
@@ -988,6 +1003,7 @@ func New(paths ...string) Model {
 		pluginCh:              pe,
 		bus:                   events.New(),
 		diagCh:                make(chan lspDiagMsg, 64),
+		lspExitCh:             make(chan lspExitMsg, 4),
 		diags:                 map[string][]lsp.Diagnostic{},
 		pendingPluginRemovals: map[string]bool{},
 		dapCh:                 make(chan dapEventMsg, 64),
@@ -1385,7 +1401,7 @@ func waitForPlugin(ch <-chan tea.Msg) tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(waitForFileEvent(m.fileEvents), waitForTermOutput(m.termCh), waitForChatOutput(m.chatCh, m.chatGen), waitForInlineOutput(m.aiInlineCh), waitForFixOutput(m.aiFixCh), waitForLSPDiag(m.diagCh), waitForDAPEvent(m.dapCh), waitForSyntax(m.syntaxCh), waitForDiff(m.diffCh), waitForPlugin(m.pluginCh), m.mcpCmd(m.mcpGen), waitForUpdate(m.updateCh))
+	return tea.Batch(waitForFileEvent(m.fileEvents), waitForTermOutput(m.termCh), waitForChatOutput(m.chatCh, m.chatGen), waitForInlineOutput(m.aiInlineCh), waitForFixOutput(m.aiFixCh), waitForLSPDiag(m.diagCh), waitForLSPExit(m.lspExitCh), waitForDAPEvent(m.dapCh), waitForSyntax(m.syntaxCh), waitForDiff(m.diffCh), waitForPlugin(m.pluginCh), m.mcpCmd(m.mcpGen), waitForUpdate(m.updateCh))
 }
 
 // Update handles a message and keeps the background highlighting in step
@@ -1810,12 +1826,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		abs, _ := filepath.Abs(msg.path)
 		m.diags[abs] = msg.diags
 		return m, waitForLSPDiag(m.diagCh)
+	case lspExitMsg:
+		m.handleLSPExit(msg)
+		return m, waitForLSPExit(m.lspExitCh)
 	case lspHoverMsg:
 		if len(msg.lines) == 0 {
 			m.msg = m.t("msg.no_hover")
 			return m, nil
 		}
 		m.hoverText = msg.lines
+		m.hoverLabel = ""
 		m.hoverOpen = true
 	case lspSigMsg:
 		if msg.gen != m.sigGen {

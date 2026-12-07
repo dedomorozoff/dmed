@@ -306,7 +306,19 @@ The code is split into focused internal packages:
   strip + paged row grid, immediate cell edits through `internal/sqlitedb`),
   `imageview.go` (picture tabs: ASCII/half-block render via
   `internal/imgprev`, empty buffer + decoded frames, read-only key
-  handling, scroll, GIF tick chain), `plugins.go`, `plugin_store.go`, `lsp.go`,
+  handling, scroll, GIF tick chain), `plugins.go`, `plugin_store.go`,
+  `lsp.go` (server lifecycle: lazy spawn, the generation-stamped death report —
+  a crash is announced with the server's own first stderr line and the respawn
+  line after it carries the exit status, while a `Close` the editor asked for
+  stays quiet; `showLspLog` opens the tail in the shared text panel under its
+  own `hoverLabel`, and the panel is preferred live, because a wedged server
+  explains itself before it exits. Never report a death only from a failed
+  request: the callback is what makes it visible without one), `view.go`'s
+  shared text panel (`hoverPanel`) is the one panel for both the hover and the
+  log — and it takes its rows out of the editor through `hoverExtraRows`,
+  capped at `hoverBudget` (half the terminal), the way every other docked panel
+  does; before that the overflow went off the bottom of the screen and took the
+  status bar with it),
   `ai_settings.go`, `model_pick.go` ("AI: Switch Model…": a generation-stamped
   provider list in the outline's panel shape; the pick lands on the chat model,
   `[ai] model` and the cached provider through the wizard's save, and a switch
@@ -477,6 +489,13 @@ The code is split into focused internal packages:
   A spanned label that names nothing is dropped rather than sliced, and an
   out-of-range `activeSignature` clamps to the first: both are answers a server
   is allowed to give, and neither may become an empty row or a panic.
+  The process is supervised by three goroutines (`log.go`): the protocol reader,
+  a stderr reader that keeps a bounded tail, and a reaper that calls `Wait`
+  only after **both** readers hit EOF — `Wait` closes the pipes, so racing it
+  against a reader truncates the very stderr the tail exists to keep. The exit
+  report is a callback, not a side effect of the next request: a server that
+  dies is a fact about the editor, and a `Close` the editor asked for is
+  reported as `closed` rather than as a crash.
 - `internal/sqlitedb/` — TUI-free SQLite data layer behind the browser
   (`modernc.org/sqlite`, pure Go — no CGO, the 8-platform cross build must
   stay green). `IsSQLite` checks the magic header (opening a candidate file
@@ -704,6 +723,10 @@ Conventions:
   pass that is dropped when the text moved on.
 - Lines are painted in runs of equal style, not character by character: a
   lipgloss render per character was thousands of calls per frame.
+- A docked panel must take its rows out of `viewHeight` before it paints them
+  (`m10PanelExtraRows`, `hoverExtraRows`, …): `View` joins the rows and lets the
+  terminal keep what fits, so a panel that forgets its reservation does not
+  overflow — it silently pushes the status bar off the screen.
 - The highlighting is streamed: `syntax.HighlightLines` hands the finished
   lines to a callback while the tokenizer is still running, and the editor
   publishes them in chunks (`syntaxChunkLines`). The whole token list is

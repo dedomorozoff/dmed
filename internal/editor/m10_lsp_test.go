@@ -52,7 +52,7 @@ func TestEnsureLSPRespawnsDead(t *testing.T) {
 	m.openPath(p)
 	m.root = dir
 
-	dead, err := lsp.Start("cmd", []string{"/c", "exit"}, dir, nil)
+	dead, err := lsp.Start("cmd", []string{"/c", "exit"}, dir, nil, nil)
 	if err != nil {
 		t.Skipf("cannot spawn a dying process: %v", err)
 	}

@@ -230,7 +230,7 @@ func (m Model) gitInputMode() bool {
 }
 
 func (m Model) viewHeight() int {
-	h := m.height - 2 - m.contextBottomExtraRows() - m.finderExtraRows() - m.folderExtraRows() - m.paletteExtraRows() - m.langChooserExtraRows() - m.termExtraRows() - m.debugExtraRows() - m.pluginStoreExtraRows() - m.gitCommitExtraRows() - m.aiInlineExtraRows() - m.aiFixExtraRows() - m.agentPromptExtraRows() - m.askExtraRows() - m.projSearchExtraRows() - m.lspActionsExtraRows() - m.lspInstallPickExtraRows() - m.m10PanelExtraRows() - m.runExtraRows() - m.problemsExtraRows() - m.wsExtraRows()
+	h := m.height - 2 - m.contextBottomExtraRows() - m.finderExtraRows() - m.folderExtraRows() - m.paletteExtraRows() - m.langChooserExtraRows() - m.termExtraRows() - m.debugExtraRows() - m.pluginStoreExtraRows() - m.gitCommitExtraRows() - m.aiInlineExtraRows() - m.aiFixExtraRows() - m.agentPromptExtraRows() - m.askExtraRows() - m.projSearchExtraRows() - m.lspActionsExtraRows() - m.lspInstallPickExtraRows() - m.m10PanelExtraRows() - m.hoverExtraRows() - m.runExtraRows() - m.problemsExtraRows() - m.wsExtraRows()
 	if h < 1 {
 		h = 1
 	}
@@ -2337,25 +2337,31 @@ func (m Model) lspActionsPanel() []string {
 	return rows
 }
 
-// hoverPanel renders the hover popup: the server's markdown as plain lines,
-// clipped to the pane width, hint row with the close key.
+// hoverPanel renders the shared text panel — the server's markdown for a hover,
+// the stderr tail for the language server's log — as plain lines clipped to the
+// pane width, with a hint row naming the close key. One panel, two titles: the
+// shape is the same, and a second overlay would be a second set of keys for the
+// reader to learn.
 func (m Model) hoverPanel() []string {
 	rows := make([]string, 0, len(m.hoverText)+2)
-	title := statusHiStyle.Render(" " + m.t("hover.title"))
+	titleKey := "hover.title"
+	if m.hoverLabel != "" {
+		titleKey = m.hoverLabel
+	}
+	title := statusHiStyle.Render(" " + m.t(titleKey))
 	fill := m.width - lipgloss.Width(title)
 	if fill > 0 {
 		title += statusStyle.Render(strings.Repeat(" ", fill))
 	}
 	rows = append(rows, title)
-	for _, ln := range m.hoverText {
-		for len(ln) > 0 {
-			cut := len(ln)
-			if cut > m.width-2 {
-				cut = m.width - 2
-			}
-			rows = append(rows, statusStyle.Render(" "+ln[:cut]))
-			ln = ln[cut:]
-		}
+	body := m.hoverWrappedLines()
+	if max := m.hoverBodyRows(); len(body) > max {
+		// A text that does not fit is cut and says so: the panel has no
+		// scroll, and a silent cut is indistinguishable from a short answer.
+		body = append(body[:max-1], m.t("hover.more"))
+	}
+	for _, ln := range body {
+		rows = append(rows, statusStyle.Render(" "+ln))
 	}
 	hint := hintStyle.Render(" " + m.t("hover.hint"))
 	fill = m.width - lipgloss.Width(hint)
@@ -2364,6 +2370,67 @@ func (m Model) hoverPanel() []string {
 	}
 	rows = append(rows, hint)
 	return rows
+}
+
+// hoverWrappedLines is the panel's body wrapped to the pane width. The height
+// reservation and the paint both read it, so the panel can never draw more rows
+// than the editor gave it — the overflow used to go off the bottom of the
+// screen, taking the status bar with it.
+func (m Model) hoverWrappedLines() []string {
+	w := m.width - 2
+	if w < 8 {
+		w = 8
+	}
+	out := make([]string, 0, len(m.hoverText))
+	for _, ln := range m.hoverText {
+		r := []rune(ln)
+		if len(r) == 0 {
+			out = append(out, "")
+			continue
+		}
+		for len(r) > 0 {
+			cut := len(r)
+			if cut > w {
+				cut = w
+			}
+			out = append(out, string(r[:cut]))
+			r = r[cut:]
+		}
+	}
+	return out
+}
+
+// hoverBudget is the most rows the panel may take: half the terminal, so the
+// buffer it explains stays visible, and never less than a title and one line.
+func (m Model) hoverBudget() int {
+	b := m.height / 2
+	if b < 4 {
+		b = 4
+	}
+	return b
+}
+
+// hoverBodyRows is the room left for the body once the title and the hint have
+// their two rows.
+func (m Model) hoverBodyRows() int {
+	b := m.hoverBudget() - 2
+	if b < 1 {
+		b = 1
+	}
+	return b
+}
+
+// hoverExtraRows is what the panel takes out of the editor area, in the shape
+// viewHeight subtracts: title, body and hint, capped at the budget.
+func (m Model) hoverExtraRows() int {
+	if !m.hoverOpen {
+		return 0
+	}
+	n := len(m.hoverWrappedLines()) + 2
+	if b := m.hoverBudget(); n > b {
+		n = b
+	}
+	return n
 }
 
 // symKindGlyph renders a symbol kind as a one-cell glyph (the common kinds)
