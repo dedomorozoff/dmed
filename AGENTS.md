@@ -224,7 +224,9 @@ The code is split into focused internal packages:
   `run.ParseLocations`, and this file decides whether the path a row names is a
   real file of the project — parse and stat are memoized per row text, because
   the panel repaints at every keystroke. `openLocation` is the single jump:
-  `pushJump` first, then `focusOrOpen`, the caret, `clampScroll`. A row whose
+  `pushJump` first, then `focusOrOpen`, the caret (`placeCaret`, which the
+  `file:line[:col]` command-line argument also uses — same clamp, no jump and no
+  message), `clampScroll`. A row whose
   file is missing stays plain text: underlining it would advertise a jump Enter
   cannot make. `Ctrl+Click` in the terminal panel and the palette's
   "Terminal: Open Location at Cursor" route through the same pair — a
@@ -591,8 +593,16 @@ The code is split into focused internal packages:
   the buffer instead of being pressed. A failed step prints the frame it was
   reading — write the error before closing the pty, or the frame is gone with
   the alternate screen.
-- `main.go` — CLI entry only (`dmed [dir | files...]`, `-h`, `-v`, `--dump-keys`,
-  `--dump-tokens`, `--exec`/`--exec-file`, `setup-ai`, `update`).
+- `main.go` — CLI entry only (`dmed [dir | files... | file:line[:col]]`, `-h`,
+  `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `setup-ai`,
+  `update`).
+- `internal/openpath/` — the one parse of `file[:line[:col]]`, TUI-free so both
+  the CLI argument and a clicked `path:line` row can lean on it. It reads from
+  the right and only a colon followed by a positive number is a position, which
+  is what keeps `C:\src\a.go` and `weird:name.txt` whole; an argument whose
+  suffix does not fit (`a.go:0`, `a.go:1:2:3`, `a.go::12`) is returned untouched
+  rather than half-read into the wrong file. The editor places the caret with
+  `placeCaret` and clamps a line past the end to the last line.
 - `tests/tui/` — the regression harness: the built binary in a real pty, its
   frames read back through vt10x (`package tui_test`, test-only, so it adds no
   coverage and no dependency to the binary).

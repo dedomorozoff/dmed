@@ -41,6 +41,33 @@ func (s *Session) WaitFile(rel, want string, d time.Duration) {
 	}
 }
 
+// TestArgumentOpensAtLine is the CLI half of the path:line form: the shell that
+// launches the editor with `tabs.go:42:7` gets that file in front, the caret on
+// the position, and the viewport scrolled so the line is on screen. All three
+// are read from the frame, because the argument is what a script or a CI step
+// passes and the status bar is the only place the editor says where it landed.
+func TestArgumentOpensAtLine(t *testing.T) {
+	dir := t.TempDir()
+	var b strings.Builder
+	for i := 1; i <= 40; i++ {
+		if i == 30 {
+			b.WriteString("MARK-THIRTY\n")
+			continue
+		}
+		b.WriteString("filler\n")
+	}
+	writeFile(t, dir, "long.txt", b.String())
+
+	s := Start(t, Options{Dir: dir, Args: []string{"long.txt:30:3"}})
+	s.WaitFor("Ln 30, Col 3", settleWait)
+	// The caret is on line 30, so the pane must have scrolled to it: a caret
+	// below the fold with line 1 on screen is the failure this pins.
+	s.WaitFor("MARK-THIRTY", settleWait)
+
+	s.Press("ctrl+q")
+	s.WaitExit(settleWait)
+}
+
 // TestTypeThenSave writes through the real input path and the real save: the
 // keystroke arrives as pty bytes, the frame repaints, and the proof is the
 // file on disk — not a model call.

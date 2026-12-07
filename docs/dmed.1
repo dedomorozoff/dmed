@@ -31,7 +31,13 @@ every diff via diff-preview before anything is modified.
 .Pp
 When invoked with
 .Ar file
-arguments, those files are opened in tabs.
+arguments, those files are opened in tabs. A
+.Ar file Ns : Ns Ar line Ns Op : Ns Ar col
+argument opens that file with the caret already on the line and column — the
+form a compiler, a failing test or a CI log row prints. A line past the end of
+the file lands on its last line; a suffix that is not
+.Pa file : Ns line
+is part of the file name.
 When invoked with a
 .Ar directory
 argument, the project tree sidebar is shown and the fuzzy finder searches

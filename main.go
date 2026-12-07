@@ -59,6 +59,7 @@ func main() {
 		switch os.Args[1] {
 		case "-h", "--help":
 			fmt.Println("usage: dmed [dir | files...]")
+			fmt.Println("       dmed file:line[:col]  open straight at a place a log or test row named")
 			fmt.Println("       dmed setup-ai     interactive AI provider setup (writes ~/.dmed.conf)")
 			fmt.Println("       dmed update       check GitHub for a newer release and install it")
 			fmt.Println("       dmed --dump-keys  print the key cheat sheet the editor shows (md|roff|actions)")

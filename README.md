@@ -62,6 +62,7 @@ into is exactly where you cannot `apt install` a toolchain.
 - **Project tree** (`Ctrl+B`/`F9`): the rail opens with its own title band, and every rail (tree, git, agents) is closed against the editor by a rule that brightens with focus; when a panel has nothing to list it says so ("working tree clean", "no tasks") instead of showing a blank column. Fold/unfold dirs, new file/folder (`n`/`N`), rename (`r`), duplicate (`d`), delete/trash (`Delete`/`t`), file names stay readable at any depth or panel width
 - **fsnotify watcher**: external changes offer reload/auto-merge; renamed files keep tabs
 - **Sessions**: open files restore across restarts
+- **Open at a position**: `dmed file.go:42:7` (the form a compiler, a failing test or a CI log row prints) opens the file with the caret there and the view scrolled to it; the same clamp serves a clicked `path:line` row in the run dock, the problems panel and the terminal
 - Config wired through `.dmed.conf` (INI, hot-reload on save)
 - **`.editorconfig`**: per-file indent style and width, trailing-whitespace trim and final newline — read on the save path and on an agent's proposal, hot-reloaded too
 
@@ -141,6 +142,7 @@ go install github.com/dedomorozoff/dmed@latest
 dmed path/to/file.txt          # open file (creates if missing)
 dmed dir/                      # open folder — shows project tree
 dmed a.txt b.txt               # multiple files → tabs
+dmed src/main.go:42:7          # open at a place a log or test row named
 dmed setup-ai                  # AI provider setup wizard, writes ~/.dmed.conf
 dmed --dump-keys md            # the key cheat sheet the editor shows (md|roff|actions)
 dmed --dump-tokens             # the syntax token names a [theme] rule may name
@@ -508,6 +510,7 @@ internal/session/    save/restore of open files across restarts
 internal/terminal/   persistent built-in terminal (ConPTY/PTY + ANSI)
 internal/ptyterm/    low-level pty plumbing behind the terminal
 internal/keyseq/     binding name -> the bytes a terminal sends for it
+internal/openpath/   the file[:line[:col]] argument form, one parse
 internal/execscript/ the dmed --exec script: parser, pty driver, screenshots
 internal/mcp/        MCP client (stdio JSON-RPC) for external tool servers
 internal/run/        project tasks: detect, stream, stop, file:line parsing

@@ -25,6 +25,7 @@ import (
 	"dmed/internal/i18n"
 	"dmed/internal/lsp"
 	"dmed/internal/mcp"
+	"dmed/internal/openpath"
 	"dmed/internal/plugin"
 	"dmed/internal/ptyterm"
 	"dmed/internal/run"
@@ -1015,16 +1016,17 @@ func New(paths ...string) Model {
 	// in the background keeps the first frame from waiting for it.
 	go debug.CapturePanicReport(func() { syntax.Warmup() })
 
-	var files []string
+	var files []openArg
 	for _, p := range paths {
-		if st, err := os.Stat(p); err == nil && st.IsDir() {
+		path, line, col := openpath.Split(p)
+		if st, err := os.Stat(path); err == nil && st.IsDir() {
 			if m.root == "" {
-				m.root = normalizePath(".", p)
+				m.root = normalizePath(".", path)
 				m.msg = m.t("msg.project", filepath.Base(m.root))
 			}
 			continue
 		}
-		files = append(files, p)
+		files = append(files, openArg{path: path, line: line, col: col})
 	}
 
 	// Restore the previous session only when the user did not open specific
@@ -1041,8 +1043,15 @@ func New(paths ...string) Model {
 			restoreActiveTab = sess.ActiveTab
 		}
 	} else {
-		for _, p := range files {
-			m.openPath(p)
+		for _, f := range files {
+			before := len(m.tabs)
+			m.openPath(f.path)
+			// A position lands on the tab that openPath just appended, never on
+			// the one that was in front: an argument of the form `a.go:42` names
+			// that file, and an image or a refused binary opens no tab at all.
+			if f.line > 0 && len(m.tabs) == before+1 {
+				m.placeCaret(&m.tabs[len(m.tabs)-1], f.line, f.col)
+			}
 		}
 	}
 	if len(m.tabs) == 0 {
@@ -1068,6 +1077,12 @@ func New(paths ...string) Model {
 	m.initPanes()
 	if restoreActiveTab >= 0 && restoreActiveTab < len(m.tabs) {
 		m.setActiveTab(restoreActiveTab)
+	}
+	// A startup position is placed before the panes exist, so the scroll that
+	// brings the caret into view has to happen here: the first frame must show
+	// line 42, not line 1 with the caret somewhere below the fold.
+	if n := len(files); n > 0 && files[n-1].line > 0 {
+		m.clampScroll()
 	}
 	if m.root != "" {
 		m.treeVisible = true

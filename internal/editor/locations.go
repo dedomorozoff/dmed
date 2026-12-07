@@ -81,14 +81,29 @@ func (m *Model) openLocation(path string, line, col int) {
 	if t == nil {
 		return
 	}
+	m.placeCaret(t, line, col)
+	m.clampScroll()
+	m.msg = m.t("msg.run_location", m.relPath(path), t.buf.CurLine()+1)
+}
+
+// placeCaret puts the caret on a 1-based line and column, clamped to the
+// buffer: a log row may name a line the file no longer has, and the jump then
+// lands on the last line instead of failing. A line or column of 0 means "the
+// first" — the callers that carry no position (a go-to-line without a column,
+// a definition reply) all pass 0. It moves the caret and nothing else: no jump
+// is recorded and no message is written, because a startup argument is not a
+// navigation the user can walk back from.
+func (m *Model) placeCaret(t *tab, line, col int) {
+	if t == nil || t.img != nil {
+		return
+	}
 	if line > 0 {
 		line--
+	} else {
+		line = 0
 	}
 	if line >= t.buf.LineCount() {
 		line = t.buf.LineCount() - 1
-	}
-	if line < 0 {
-		line = 0
 	}
 	col--
 	if col < 0 {
@@ -99,8 +114,6 @@ func (m *Model) openLocation(path string, line, col int) {
 	}
 	t.buf.SetCursor(line, col)
 	t.buf.Deselect()
-	m.clampScroll()
-	m.msg = m.t("msg.run_location", m.relPath(path), line+1)
 }
 
 // relPath shortens a path to the project-relative form for the status line;
