@@ -1302,9 +1302,41 @@ point of writing them down is not to plan the same work twice.
 - [ ] **`dmed ssh user@host`** — detect the remote OS/arch, upload the matching
       static binary if it is not there, launch it, and carry `.dmed.conf` and the
       AI settings over the session instead of writing secrets to the remote disk.
-- [ ] **Server-side viewers**, zero-dependency: `.jsonl`/`.ndjson` with a level
-      and key filter, `.csv`/`.tsv` with column filtering and sorting, and a
-      read-only hex view. The SQLite browser is the shape to copy.
+- [ ] **Parquet, CSV/TSV and JSONL viewers** — a table where the SQLite browser's
+      grid already is: a header row, column widths, and paging over the *file*
+      rather than loading it. CSV/TSV is the cheap one (the quoted-field parser
+      and the grid exist); JSONL/ndjson flattens each object's keys into columns
+      and keeps a raw row for the objects that do not fit the shape; Parquet buys
+      the format a server-side dump is actually written in and costs one pure-Go
+      reader (parquet-go, no CGO — checked against the 8-platform cross build
+      before it lands). The reader is a pager, not a slice: a 2 GB dump has to
+      open in the same time as a 2 KB one, or the viewer is useless exactly where
+      it is needed.
+- [ ] **Hex viewer, then a byte editor** — offset, bytes and an ASCII gutter,
+      with the same paging, so a blob can be looked at on a machine that has no
+      `xxd` and no GUI. Read-only is the first half and the honest promise;
+      editing a byte comes later and through one write path: a byte change is a
+      `Change` with its `Orig`, applied atomically by `agent.Applier` and
+      reviewed in the diff view — a hex grid must not become a second way to
+      write files behind the review gate.
+- [ ] **journald and structured-log viewer** — `journalctl -o json` and a JSONL
+      file read through one streaming parser: a level filter, a field filter and
+      a substring query, plus a follow mode that appends while the journal or the
+      file grows. The bound is the run dock's: a ring of 2000 lines / 1 MiB that
+      reports how many lines it dropped, so following a chatty unit cannot eat
+      the editor. Rows keep their parsed fields, so a filter matches values, not
+      a regex over the painted line; `-o short` output is the fallback for a
+      journal that answers nothing structured. The JSONL parser is the table's,
+      one file over; what differs is the question — a dump is read as *data*
+      (columns, paging, sort), a log as a *stream* (follow, filters, the ring),
+      and the two must not grow two readers.
+- [ ] **Markdown preview** — a tab that renders the file instead of showing its
+      bytes: headings, lists, fenced code (painted by the highlighter already in
+      the binary), tables, quotes, links. The README's promise is a bare server
+      with no browser on it, and a README is the first file anyone opens there.
+      Rendered from the buffer, so a dirty file previews what is about to be
+      saved, and a hand-rolled subset of CommonMark — a full engine is a
+      dependency the binary does not need to carry.
 - [ ] **Listening ports & processes** (pure-Go `/proc` on Linux) as a palette
       command, so `launch_request = attach` has a PID to point at.
 
