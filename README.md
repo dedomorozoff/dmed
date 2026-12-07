@@ -6,15 +6,35 @@
 [![Last Commit](https://img.shields.io/github/last-commit/dedomorozoff/dmed)](https://github.com/dedomorozoff/dmed)
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/dedomorozoff/dmed/total)
 
-**dmEd** is a terminal-native, keyboard-driven code editor in Go: rope-backed buffers, multi-cursor editing, splits, LSP, a debugger, a persistent terminal and zero-dependency git — fast over SSH, instant from a cold start.
+**A single-binary, zero-dependency terminal IDE with a built-in debugger (DAP)
+and AI agents that never write without a review.** Editor, LSP client, debugger,
+git (pure Go), SQLite browser, terminal and AI chat in one static file — nothing
+to install to run it: no `git`, no Python, no Node, no CGO. `scp` it to a bare
+server, work over SSH, debug there exactly as you do locally.
 
 AI is part of the workflow, not the point of it: agents read, propose and run — but **every diff is reviewed by a human before anything is written**, and accepted work can be undone from the editor itself.
 
-## Key Highlights
+## Why dmEd? (vs Vim/Neovim & TUI editors)
+
+Vim and Neovim can be built into all of this. The difference is what ships in the
+binary and what has to already exist on the machine — and the machine you SSH
+into is exactly where you cannot `apt install` a toolchain.
+
+| | dmEd | Neovim + plugins | Helix |
+|---|---|---|---|
+| What you install | one static binary | editor, plugin manager, and the providers those plugins need | one binary |
+| Runtimes on the target machine | none — no `git`, no Python, no Node, no CGO | Node/Python providers for LSP, DAP and treesitter; system `git` for git plugins | none, but servers and adapters come from outside |
+| Git | in the binary (go-git): gutter, diffs, stage, commit, branches, fetch/push | `fugitive`/`neogit` on top of the git CLI | — |
+| Debugger | DAP client and panel in the binary; the adapter is detected (Delve, lldb-dap, GDB 14+, Xdebug over DBGp) | `nvim-dap` plus a plugin and an adapter per language | built-in DAP |
+| AI | chat, inline rewrite, ghost text and background agents in the same process | external plugins and CLIs | — |
+| What AI may change | a diff you approve, applied atomically, undoable from the editor | whatever the plugin decides | n/a |
+| Language servers | client built in; the server is the one your toolchain already has (`gopls`, `clangd`, `pyright`) | same, wired through plugins | built in |
+
+**What that buys you day to day:**
 
 - **Built for the keyboard.** Every feature has a chord and a palette entry; nothing is mouse-only, and the mouse support that exists (gutter fold clicks, panel clicks, the debug tree) works on the same state the keys drive.
 - **Fast by construction.** Syntax highlighting, git diff and language servers all run off the UI thread; a keystroke on a 60k-line file paints in milliseconds.
-- **Zero external dependencies.** Go binaries only: git (go-git), SQLite (modernc.org/sqlite), syntax (Chroma) — no `git`, no CGO, nothing to install on the machine you SSH into.
+- **One process, one set of buffers.** The editor, the language server client, the debugger and the agent are the same program: the agent works on the file the debugger is stopped in, and its fix lands through the same review gate — no second copy of the project, no daemon to keep in sync.
 - **AI with a hard stop.** Chat, inline rewrite, ghost suggestions and background agents — all ending in the same diff-review → atomic-apply pipeline.
 
 ## Features
