@@ -47,6 +47,7 @@ directly; they emit `Change`s that land through `internal/agent.Applier`
 make build          # ./dmed binary
 make test           # unit suite (the TUI harness excluded, see below)
 make tui            # tests/tui: real pty, real frames (DMED_BIN names the binary)
+make chaos          # seeded fuzz over the editor model (DMED_CHAOS_SEEDS/STEPS/SEED)
 make vet            # go vet ./...
 make cover          # the unit suite with a coverage profile + total
 make cover-check    # the suite, then fail below COVERAGE_BASELINE - 1
@@ -172,7 +173,12 @@ The code is split into focused internal packages:
   `tea.Cmd`),
   `prompt.go` (bottom prompts, including go-to-line), `search.go` (in-file
   find/replace), `projectsearch.go` (Find in Project: the streamed scan, the
-  generation stamp and the hit panel), `projectreplace.go` (Replace in
+  generation stamp and the hit panel. `g` in the results opens `files:`/`skip:`
+  glob fields on one prompt row — comma-separated, a pattern without a slash
+  matches the base name and one with a slash the project-relative path (`**`
+  as in GLOB) — and the filter is named beside the count, so an empty list says
+  why. The fields survive a new query; `runProjectSearch` passes a `pathFilter`
+  into the walk, never filters the hits afterwards), `projectreplace.go` (Replace in
   Project: the human's batch edit — a per-file preview, a side-by-side diff
   review and an atomic `agent.Applier` apply, with files an open tab still
   holds unsaved and non-UTF-8 files listed as excluded instead of written),
@@ -513,7 +519,9 @@ The code is split into focused internal packages:
   against a reader truncates the very stderr the tail exists to keep. The exit
   report is a callback, not a side effect of the next request: a server that
   dies is a fact about the editor, and a `Close` the editor asked for is
-  reported as `closed` rather than as a crash.
+  reported as `closed` rather than as a crash. The extension → command table
+  lives in `servers.go`, not in the editor, because `dmed doctor` reports the
+  same list; `ServerFor` and `InstallFor` are the two readers.
 - `internal/sqlitedb/` — TUI-free SQLite data layer behind the browser
   (`modernc.org/sqlite`, pure Go — no CGO, the 8-platform cross build must
   stay green). `IsSQLite` checks the magic header (opening a candidate file
@@ -564,6 +572,23 @@ The code is split into focused internal packages:
   ones. A style name the registry does not know falls back to monokai: `styles.Get`
   answers a typo with a built-in style and never returns nil, so the fallback has to
   be a registry lookup, not a nil check.
+- `internal/outline/` — the language-server-free half of `Ctrl+Alt+O`, TUI-free:
+  Go declarations through `go/parser` (functions, methods, types, consts, vars;
+  a file with a syntax error still yields what parsed) and Markdown ATX
+  headings outside fenced code. `Local(path, src)` is the extension switch; the
+  editor converts `outline.Symbol` into `lsp.DocumentSymbol`, so the panel has
+  one row shape and one glyph table (which follows the real LSP SymbolKind
+  numbers: 6 is a method, 11 an interface). `startOutlineCmd` uses it when the
+  extension has no server or the binary is not on PATH, and says "built-in
+  scan" on the status bar.
+- `internal/doctor/` — `dmed doctor`: terminal colour/input capabilities, LSP
+  servers and DAP adapters on PATH, the config files in force, and an AI
+  endpoint probe built with `ai.ConfigFor` (the same constructor the chat uses,
+  so the endpoint named is the one the chat dials). Every external fact is an
+  injected `Options` field (`LookPath`, `Getenv`, `RunCommand`, `AIProbe`), so
+  the report is tested without the tools installed. The command prints plain
+  text and exits zero when something is missing: a machine without `gopls` is
+  normal.
 - `internal/terminal/` — the persistent built-in terminal (`internal/ptyterm/`
   underneath is the per-OS pty plumbing: ConPTY on Windows, creack/pty
   elsewhere; platform tests split the two).
@@ -790,6 +815,20 @@ editor" are all asserted on frames and files rather than on model internals.
 frame, driven by a script an agent can write (`internal/execscript`). It is how
 a caller outside the module presses a chord and reads the screen; the harness
 stays the way the module asserts on its own binary.
+
+Two cheaper layers sit around that harness, and they cover what neither a pty
+nor a unit test states well. `internal/editor/golden_test.go` drives `Update`
+and compares `View()` with a golden under `testdata/screens` at fixed sizes
+(`go test ./internal/editor -run TestGoldenScreens -update` rewrites them); one
+test presses Ctrl+P as a Kitty key code, a win32 bundled text byte and a raw
+control byte, because the model, not the terminal, decides what a chord means.
+`make chaos` replays a seeded stream of keys, clicks, wheel events, pastes,
+resizes and an allowlist of palette commands against the model and renders every
+frame; a panic is reported with its seed and event log, and
+`DMED_CHAOS_SEED=n` replays one. It is opt-in (`DMED_CHAOS=1`) so the unit suite
+stays a loop, and its palette allowlist must stay an allowlist: a fuzz that can
+start a run task, install a server or apply an update touches the network and
+the disk outside its sandbox.
 
 Four things this harness learned about driving a pty, all of which cost a
 half-day of misreading a screen:

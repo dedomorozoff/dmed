@@ -88,7 +88,7 @@ func TestSkipFileHidesSessionState(t *testing.T) {
 	}
 	sm := newSearchMatcher([]rune("needle"), false)
 	var hits int
-	_ = searchProject(dir, skip, sm, func(rel string, ln int, line []rune, ms []searchMatch) bool {
+	_ = searchProject(dir, skip, pathFilter{}, sm, func(rel string, ln int, line []rune, ms []searchMatch) bool {
 		hits += len(ms)
 		return true
 	})

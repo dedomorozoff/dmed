@@ -14,6 +14,8 @@
 .Nm
 .Ic setup-ai
 .Nm
+.Ic doctor
+.Nm
 .Ic --dump-keys Ar format
 .Nm
 .Ic --dump-tokens
@@ -54,6 +56,19 @@ subcommand,
 runs an interactive wizard that walks through the built-in AI provider
 presets, tests the connection, and writes the result to
 .Pa ~/.dmed.conf .
+.Pp
+With the
+.Ic doctor
+subcommand,
+.Nm
+prints what the machine can do: the terminal's colour and input capabilities,
+the language servers and debug adapters found on PATH (with the install line
+for a missing one), the configuration files in force, and whether the
+configured AI endpoint answers.
+The report is plain text so it can be pasted into a bug report, and the exit
+status stays zero when something is missing — a machine without
+.Sy gopls
+is normal.
 .Sh OPTIONS
 .Bl -tag -width Ds
 .It Fl h , -help
@@ -354,6 +369,16 @@ Find in file
 Find and replace
 .It Sy F3 / Shift+F3
 Next / previous match
+.It Sy Ctrl+Shift+F
+Find in Project; .Sy g
+in the results opens the
+.Sy files
+and
+.Sy skip
+glob fields on one prompt row (comma-separated, a pattern without a slash
+matches the base name, one with a slash the project path).
+.It Sy Ctrl+Shift+R
+Replace in Project: a per-file preview, a combined diff, then one atomic write
 .El
 .Ss Git
 .Bl -tag -width "Alt+]"
@@ -380,7 +405,8 @@ takes the row away
 .It Sy Shift+F12
 Find references (LSP)
 .It Sy Ctrl+Alt+O
-Document outline (LSP)
+Document outline (LSP; when the file type has no server or its binary is not
+on PATH, a built-in Go/Markdown scan, and the status bar says so)
 .It Sy Ctrl+Alt+T
 Search a symbol by name across the project (LSP workspace symbols)
 .It Sy Ctrl+Alt+L
@@ -715,6 +741,10 @@ Open multiple files:
 Configure AI interactively:
 .Pp
 .Dl $ dmed setup-ai
+.Pp
+Report what this machine supports:
+.Pp
+.Dl $ dmed doctor
 .Pp
 With AI configured for OpenAI:
 .Bd -literal -offset indent

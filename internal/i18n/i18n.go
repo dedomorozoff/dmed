@@ -196,6 +196,7 @@ var enCatalog = map[string]string{
 	"msg.refs_err":           "references: %s",
 	"msg.no_refs":            "no references found",
 	"msg.outline_err":        "outline: %s",
+	"msg.outline_local":      "outline: built-in scan (no language server)",
 	"msg.no_symbols":         "no symbols reported",
 	"cmd.diag_next_t":        "Edit: Next Diagnostic", "cmd.diag_next_d": "Alt+E - jump to the next diagnostic in this file (Alt+Shift+E for previous)",
 	"cmd.hover_t": "Edit: Hover", "cmd.hover_d": "Ctrl+K - show the documentation of the symbol under the cursor",
@@ -375,7 +376,10 @@ var enCatalog = map[string]string{
 	// Conflict / search / replace / AI / finder lines
 	"psearch.prompt":       " find in project: ",
 	"psearch.hint_input":   "  (Enter: search, Tab: regex, Esc: close)",
-	"psearch.hint_results": "  (↑↓ move, Enter: open, Esc: close)",
+	"psearch.hint_results": "  (↑↓ move, Enter: open, g: file globs, Esc: close)",
+	"psearch.glob_files":   " files: ",
+	"psearch.glob_skip":    " skip: ",
+	"psearch.hint_globs":   "  (Tab: next field, comma-separated globs, Enter: apply, Esc: back)",
 	"psearch.scanning":     "searching...",
 	"psearch.no_matches":   "[no matches]",
 	// Replace in Project: the same panel with a second field, a file-level
@@ -846,6 +850,7 @@ var ruCatalog = map[string]string{
 	"msg.refs_err":           "ссылки: %s",
 	"msg.no_refs":            "ссылок не найдено",
 	"msg.outline_err":        "структура: %s",
+	"msg.outline_local":      "структура: встроенный разбор (без языкового сервера)",
 	"msg.no_symbols":         "символы не найдены",
 	"cmd.diag_next_t":        "Правка: Следующая диагностика", "cmd.diag_next_d": "Alt+E — перейти к следующей диагностике файла (Alt+Shift+E — к предыдущей)",
 	"cmd.hover_t": "Правка: Справка (Hover)", "cmd.hover_d": "Ctrl+K — документация символа под курсором",
@@ -1014,7 +1019,10 @@ var ruCatalog = map[string]string{
 	// Conflict / search / replace / AI / finder lines
 	"psearch.prompt":       " поиск по проекту: ",
 	"psearch.hint_input":   "  (Enter: искать, Tab: regex, Esc: закрыть)",
-	"psearch.hint_results": "  (↑↓ движение, Enter: открыть, Esc: закрыть)",
+	"psearch.hint_results": "  (↑↓ движение, Enter: открыть, g: файловые маски, Esc: закрыть)",
+	"psearch.glob_files":   " файлы: ",
+	"psearch.glob_skip":    " кроме: ",
+	"psearch.hint_globs":   "  (Tab: следующее поле, маски через запятую, Enter: применить, Esc: назад)",
 	"psearch.scanning":     "идёт поиск...",
 	"psearch.no_matches":   "[нет совпадений]",
 	// Замена в проекте: та же панель со вторым полем, список файлов и review

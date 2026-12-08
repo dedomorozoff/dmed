@@ -454,10 +454,7 @@ func (m *Model) testAIConnection() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		prov := ai.NewProvider(ai.Config{
-			Type: kind, URL: url, Model: m.cfg.AI.Model, APIKey: key,
-			APIPath: apiPath, ModelsPath: modelsPath,
-		})
+		prov := ai.NewProvider(ai.ConfigFor(kind, url, m.cfg.AI.Model, key, apiPath, modelsPath, 0))
 		models, err := prov.Models(ctx)
 		if err != nil {
 			return AITestResultMsg{OK: false, Status: strings.TrimSpace(err.Error()), Gen: gen}

@@ -75,7 +75,7 @@ func TestSearchProjectWalkAndSkip(t *testing.T) {
 	skip := newProjectSkipFor(nil)
 	sm := newSearchMatcher([]rune("hello"), false)
 	var hits []projHit
-	_ = searchProject(dir, skip, sm, func(rel string, ln int, line []rune, ms []searchMatch) bool {
+	_ = searchProject(dir, skip, pathFilter{}, sm, func(rel string, ln int, line []rune, ms []searchMatch) bool {
 		for _, m := range ms {
 			hits = append(hits, projHit{path: rel, line: ln, col: m.col, text: string(line)})
 		}
@@ -99,6 +99,110 @@ func TestSearchProjectWalkAndSkip(t *testing.T) {
 	}
 }
 
+// TestPathFilterGlobs pins the two rules that make the fields predictable: a
+// pattern without a slash matches the base name (so *.go means every Go file,
+// not only the root ones), one with a slash the relative path, and ** works as
+// it does in GLOB. An include list that matches nothing matches nothing — the
+// editorconfig rule.
+func TestPathFilterGlobs(t *testing.T) {
+	cases := []struct {
+		name, inc, exc, rel string
+		want                bool
+	}{
+		{"no filter", "", "", "internal/agent/queue.go", true},
+		{"basename include", "*.go", "", "internal/agent/queue.go", true},
+		{"basename include miss", "*.go", "", "README.md", false},
+		{"path include", "internal/**", "", "internal/agent/queue.go", true},
+		{"path include miss", "internal/**", "", "cmd/main.go", false},
+		{"exclude basename", "", "*_test.go", "internal/agent/queue_test.go", false},
+		{"exclude keeps others", "", "*_test.go", "internal/agent/queue.go", true},
+		{"list of two", "*.go,*.md", "", "README.md", true},
+		{"spaces and commas", " *.go , *.md ", "", "notes.md", true},
+		{"leading dot slash", "./cmd/*.go", "", "cmd/main.go", true},
+		{"exclude beats include", "*.go", "internal/*", "internal/x.go", false},
+		{"deep path exclude", "", "internal/**", "internal/agent/x.go", false},
+		{"invalid pattern matches nothing", "[", "", "a.go", false},
+	}
+	for _, c := range cases {
+		f := newPathFilter(c.inc, c.exc)
+		if got := f.allow(c.rel); got != c.want {
+			t.Errorf("%s: allow(%q) = %v, want %v (filter %q / %q)", c.name, c.rel, got, c.want, c.inc, c.exc)
+		}
+	}
+}
+
+func TestSearchProjectHonoursPathFilter(t *testing.T) {
+	dir := t.TempDir()
+	writeTemp(t, dir, "a.go", "needle\n")
+	writeTemp(t, dir, "b.txt", "needle\n")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTemp(t, dir, filepath.Join("sub", "c.go"), "needle\n")
+	writeTemp(t, dir, filepath.Join("sub", "d_test.go"), "needle\n")
+
+	filter := newPathFilter("*.go", "*_test.go")
+	sm := newSearchMatcher([]rune("needle"), false)
+	var paths []string
+	_ = searchProject(dir, newProjectSkipFor(nil), filter, sm, func(rel string, ln int, line []rune, ms []searchMatch) bool {
+		paths = append(paths, rel)
+		return true
+	})
+	want := []string{"a.go", "sub/c.go"}
+	if len(paths) != len(want) {
+		t.Fatalf("paths = %v, want %v", paths, want)
+	}
+	for i := range want {
+		if paths[i] != want[i] {
+			t.Fatalf("paths = %v, want %v", paths, want)
+		}
+	}
+	if d := filter.describe(); d != "*.go −*_test.go" {
+		t.Fatalf("describe = %q", d)
+	}
+}
+
+// TestProjSearchGlobPrompt drives the panel half: g opens the pair of fields,
+// Tab moves between them, typed text lands in the focused one, and Enter goes
+// back to the results with the filter still in place.
+func TestProjSearchGlobPrompt(t *testing.T) {
+	m := New()
+	m.root = t.TempDir()
+	m.projSearchOpen = true
+	m.projSearchQ = []rune("needle")
+
+	m.handleProjSearch(keyPair(tea.KeyPressMsg{Code: 'g', Text: "g"}))
+	if !m.projGlobOpen {
+		t.Fatal("g must open the glob prompt")
+	}
+	for _, r := range "*.go" {
+		m.handleProjGlobs(keyPair(tea.KeyPressMsg{Code: r, Text: string(r)}))
+	}
+	if got := string(m.projSearchInc); got != "*.go" {
+		t.Fatalf("include = %q", got)
+	}
+	m.handleProjGlobs(keyPair(tea.KeyPressMsg{Code: tea.KeyTab}))
+	if m.projGlobField != 1 {
+		t.Fatalf("Tab left the field at %d", m.projGlobField)
+	}
+	for _, r := range "*_test.go" {
+		m.handleProjGlobs(keyPair(tea.KeyPressMsg{Code: r, Text: string(r)}))
+	}
+	if got := string(m.projSearchExc); got != "*_test.go" {
+		t.Fatalf("exclude = %q", got)
+	}
+	m.handleProjGlobs(keyPair(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if m.projGlobOpen {
+		t.Fatal("Enter must return to the results")
+	}
+	// The scan is in flight; freeze it so the status row is the finished
+	// shape the assertion is about.
+	m.projSearchScan = false
+	if !strings.Contains(m.projSearchStatus(), "*.go") {
+		t.Fatalf("status = %q, want the filter named", m.projSearchStatus())
+	}
+}
+
 func TestSearchProjectCapStopsTheWalk(t *testing.T) {
 	dir := t.TempDir()
 	writeTemp(t, dir, "a.txt", "x\nx\n")
@@ -106,7 +210,7 @@ func TestSearchProjectCapStopsTheWalk(t *testing.T) {
 	skip := newProjectSkipFor(nil)
 	sm := newSearchMatcher([]rune("x"), false)
 	calls := 0
-	err := searchProject(dir, skip, sm, func(rel string, ln int, line []rune, ms []searchMatch) bool {
+	err := searchProject(dir, skip, pathFilter{}, sm, func(rel string, ln int, line []rune, ms []searchMatch) bool {
 		calls += len(ms)
 		return calls < 2 // cap reached after the first x
 	})

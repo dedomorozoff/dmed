@@ -231,6 +231,12 @@ func (m Model) gitInputMode() bool {
 
 func (m Model) viewHeight() int {
 	h := m.height - 2 - m.contextBottomExtraRows() - m.finderExtraRows() - m.folderExtraRows() - m.paletteExtraRows() - m.langChooserExtraRows() - m.termExtraRows() - m.debugExtraRows() - m.pluginStoreExtraRows() - m.gitCommitExtraRows() - m.aiInlineExtraRows() - m.aiFixExtraRows() - m.agentPromptExtraRows() - m.askExtraRows() - m.projSearchExtraRows() - m.lspActionsExtraRows() - m.lspInstallPickExtraRows() - m.m10PanelExtraRows() - m.hoverExtraRows() - m.runExtraRows() - m.problemsExtraRows() - m.wsExtraRows()
+	// A small terminal with a stack of open panels can ask for more rows than
+	// it has. The panels get what is left, and "nothing left" is zero rows, not
+	// a negative slice length.
+	if h < 0 {
+		h = 0
+	}
 	if h < 1 {
 		h = 1
 	}
@@ -579,6 +585,15 @@ func (m Model) composeSidebar(editor []string) []string {
 }
 
 func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
+	// The height and the width reach here from a layout that subtracts every
+	// open panel. Both can be exhausted on a small terminal; a pane with no
+	// cells is empty, and make() with a negative length is a crash.
+	if h < 0 {
+		h = 0
+	}
+	if totalW < 0 {
+		totalW = 0
+	}
 	p := &m.panes[paneIdx]
 	if p.tabIdx < 0 || p.tabIdx >= len(m.tabs) {
 		rows := make([]string, h)
@@ -1552,6 +1567,15 @@ func (m Model) diffViewRows(h int) []string {
 // review, and conflict preview. Pass nil for leftSyntax/rightSyntax to disable
 // syntax highlighting.
 func (m Model) renderSideBySide(leftLines, rightLines []string, diffRows []vcs.DiffRow, offsetY, offsetX, w, h int, leftSyntax, rightSyntax []syntax.HighlightedLine) []string {
+	// A window narrower than two columns (or shorter than the panel stack) is
+	// legal: the diff gets what there is, and a half-column is zero cells, not
+	// a negative Repeat count.
+	if w < 1 {
+		w = 1
+	}
+	if h < 0 {
+		h = 0
+	}
 	half := (w - 1) / 2
 
 	numW := len(strconv.Itoa(max(len(leftLines), len(rightLines)))) + 1
@@ -2434,27 +2458,35 @@ func (m Model) hoverExtraRows() int {
 }
 
 // symKindGlyph renders a symbol kind as a one-cell glyph (the common kinds)
-// or "·" for the rest.
+// or "·" for the rest. The numbers are the LSP SymbolKind values: 6 is a
+// method and 11 an interface, which is the pair the outline meets most often
+// and the pair a shifted table gets wrong without anything failing loudly.
 func (m Model) symKindGlyph(kind int) string {
 	switch kind {
+	case 2: // Module
+		return "M"
+	case 3: // Namespace
+		return "n"
 	case 5: // Class
 		return "C"
-	case 6: // Interface
+	case 6: // Method
+		return "m"
+	case 8: // Field
+		return "F"
+	case 9: // Constructor
+		return "c"
+	case 10: // Enum
+		return "E"
+	case 11: // Interface
 		return "I"
 	case 12: // Function
 		return "f"
 	case 13: // Variable
 		return "v"
-	case 9: // Constructor
-		return "c"
-	case 10: // Method
-		return "m"
+	case 14: // Constant
+		return "k"
 	case 23: // Struct
 		return "S"
-	case 8: // Field
-		return "F"
-	case 3: // Namespace
-		return "n"
 	}
 	return "·"
 }
@@ -2541,7 +2573,11 @@ func (m Model) projSearchExtraRows() int {
 	if n > projSearchVisible {
 		n = projSearchVisible
 	}
-	return n + 3 + m.projReplPromptRows() // divider + prompt row(s) + hint row
+	extra := 0
+	if m.projGlobOpen {
+		extra = 1
+	}
+	return n + 3 + extra + m.projReplPromptRows() // divider + prompt row(s) + hint row
 }
 
 func (m Model) projSearchPanel() []string {
@@ -2559,8 +2595,33 @@ func (m Model) projSearchPanel() []string {
 	if m.projSearchRepl {
 		rows = append(rows, m.projReplPromptLine())
 	}
+	if m.projGlobOpen {
+		rows = append(rows, m.projGlobPromptLine())
+	}
 	rows = append(rows, hintStyle.Render(padTo(m.projSearchHint(), m.width)))
 	return rows
+}
+
+// projGlobPromptLine is the include/exclude pair. Both fields share one row so
+// the panel grows by a single line; the focused one carries the cursor block
+// the query prompt already uses.
+func (m Model) projGlobPromptLine() string {
+	field := func(label string, text []rune, focused bool) string {
+		line := statusHiStyle.Render(m.t(label)) + statusStyle.Render(string(text))
+		if focused {
+			line += cursorStyle.Render(" ")
+		} else {
+			line += statusStyle.Render(" ")
+		}
+		return line
+	}
+	line := field("psearch.glob_files", m.projSearchInc, m.projGlobField == 0) +
+		field("psearch.glob_skip", m.projSearchExc, m.projGlobField == 1)
+	fill := m.width - lipgloss.Width(line)
+	if fill > 0 {
+		line += statusStyle.Render(strings.Repeat(" ", fill))
+	}
+	return line
 }
 
 func (m Model) projSearchPromptLine() string {

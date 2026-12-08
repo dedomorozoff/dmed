@@ -1251,25 +1251,30 @@ point of writing them down is not to plan the same work twice.
 
 ### Phase 1 — trust, stability, security
 
-- [ ] **Model-level screen tests (`teatest`)** next to the pty harness.
-      `tests/tui` already asserts real frames through `vt10x`, but it needs a
-      built binary and a pty; `teatest` would give golden screens for the model
-      without either, and a capability matrix (Kitty keyboard protocol,
-      `xterm-256color`, tmux/screen) that a pty cannot fake.
+- [x] **Model-level screen tests.** Done 2026-12-08 without `teatest`: a
+      golden-screen harness in `internal/editor/golden_test.go` feeds `Update`
+      and compares `View()` at fixed sizes, and the same test presses Ctrl+P in
+      three terminal encodings (Kitty key code, win32 bundled text, raw control
+      byte) to prove the model normalizes them to one palette. `-update`
+      rewrites the goldens; no new dependency.
 - [ ] **First-run AI consent.** Partly here: `free_fallback`, the `CLOUD`
       badge the chat header shows while the keyless provider is in use, the
       wizard's warning and `Unconfigured()`. Missing is the one question on
       first launch (local / own key / public demo) and a boundary marker that
-      stays on the status bar, not just in the chat panel.
+      stays on the status bar, not just in the chat panel. Still open.
 - [x] **Deterministic diff and undo.** `agent.Applier` validates every
       `Change.Orig` against the bytes on disk, refuses the whole series when one
       moved, applies all-or-nothing with rollback, and `undoLastAgentApply`
       reverts the commit refuse-first (a file edited after the apply aborts it).
-- [ ] **Fuzz the model** (`make chaos`): a seeded stream of keys, clicks,
-      resizes and palette commands replayed against the editor, each crash
-      written as a seed + event log that reproduces it. Run against the model,
-      not a pty, so no Docker sandbox is needed; `CapturePanicReport` already
-      keeps the panic and the stack.
+- [x] **Fuzz the model** (`make chaos`). Done 2026-12-08:
+      `internal/editor/chaos_test.go` replays a seeded stream of keys, clicks,
+      wheel events, pastes, resizes and an allowlist of palette commands
+      against the model, renders every frame, and reports a panic as the seed
+      plus the tail of the event log (`DMED_CHAOS_SEED=n` replays one). It found
+      three real crashes on the first run — a small terminal with a stack of
+      open panels produced negative pane heights and widths, and
+      `strings.Repeat` panicked in the split separator and the side-by-side
+      diff. All three are clamped now.
 
 ### Phase 2 — AI + runtime integration
 
@@ -1375,18 +1380,31 @@ point of writing them down is not to plan the same work twice.
       failure or a CI log row opens where it points without the finder.
       Done 2026-12-08 (`internal/openpath`, and the position lands through the
       same `placeCaret` a clicked `path:line` row uses).
-- [ ] **Include/exclude globs in Find in Project** — the walk already has a
-      skip list and `globMayContain`; a pattern fields pair is the cheap version
-      of `rg -g`.
-- [ ] **An outline without a language server** — Go (and Markdown) from a
-      built-in scan, because a bare server is exactly where `gopls` is not.
+- [x] **Include/exclude globs in Find in Project.** Done 2026-12-08: `g` in
+      the results opens two fields (`files:`, `skip:`) on one prompt row, Tab
+      moves between them, Enter re-runs the search. A pattern without a slash
+      matches the base name (`*.go` means every Go file), one with a slash the
+      project-relative path, `**` works as in GLOB; the active filter is named
+      on the prompt row, so an empty list explains itself.
+- [x] **An outline without a language server.** Done 2026-12-08:
+      `internal/outline` scans Go (go/parser: funcs, methods, types, consts,
+      vars, partial AST on a syntax error) and Markdown (ATX headings outside
+      fenced code). `Ctrl+Alt+O` falls back to it when the file type has no
+      server or the binary is not on PATH, and says "built-in scan" on the
+      status bar; the glyph table now follows the real LSP SymbolKind numbers
+      (6 is a method, 11 an interface).
 - [ ] **Breadcrumbs** (`file > struct > method`) from the document symbols the
       outline already fetches. A "Jump to Symbol in Workspace" already exists as
       `Ctrl+Alt+T`; `Ctrl+Shift+O` is taken by take-ours in merge conflicts, so a
-      second chord would have to be chosen deliberately.
-- [ ] **`dmed doctor`** — one CLI command that reports terminal colour/key
-      support, the LSP servers and DAP adapters it can find (`dlv`, `lldb-dap`,
-      `debugpy`, `gdb`), and whether the configured AI endpoint answers.
+      second chord would have to be chosen deliberately. Still open — it needs a
+      per-tab symbol cache and a row, not just a formatter.
+- [x] **`dmed doctor`.** Done 2026-12-08: `internal/doctor` reports the
+      terminal's colour and input capabilities, every language server and debug
+      adapter on PATH (with the install line for a missing one), the config
+      files in force, and whether the configured AI endpoint answers. Probes are
+      injected, so the report is tested without any of those tools installed;
+      the AI probe shares `ai.ConfigFor` with the chat, so the endpoint named is
+      the endpoint the chat dials.
 
 ### Sibling check: `eugenioenko/ttt` (2026-12-07)
 
@@ -1402,11 +1420,11 @@ What it has that we do not, and what each gap is worth:
 | Range formatting, format on save | LSP or an external formatter | document formatting only (`Ctrl+Alt+F`) | took it (2026-12-08): `Ctrl+Alt+L` formats the selection through `rangeFormatting`, `[editor] format_on_save` formats before the write |
 | Inline diagnostic squiggles | curly underline in the line | the underline in the severity colour (4:3, falling back to a plain underline), and the server starts on open | took (2026-12-08) |
 | LSP server stderr and state | status glyph, `lsp:<server>` output panel | the exit is reported on its own with the server's first stderr line; **LSP: Server Log** opens the tail in the text panel | took (2026-12-08) |
-| Search include/exclude globs | two glob fields beside the query | query only (smart case + regex) | take |
+| Search include/exclude globs | two glob fields beside the query | `g` opens `files:`/`skip:` fields in Find in Project | took (2026-12-08) |
 | Open at a position from the shell | `ttt file.go:42:5`, several folders, `--workspace` | `dmed file.go:42:5`; one root | took the `:line[:col]` (2026-12-08) |
 | Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `--exec` — the same verbs, batch only (`--listen` still open) | took the batch form |
-| Fuzz harness | random keys/mouse/resize on a simulated screen, replayable seeds, Docker-gated | none | take |
-| Outline without a server | LSP symbols, Go/Markdown fallback | `Ctrl+Alt+O` and `Ctrl+Alt+T`, both LSP-only | take the fallback |
+| Fuzz harness | random keys/mouse/resize on a simulated screen, replayable seeds, Docker-gated | `make chaos`: seeded keys/mouse/resize/palette commands, replayable seed, no pty and no Docker | took (2026-12-08) |
+| Outline without a server | LSP symbols, Go/Markdown fallback | LSP symbols, built-in Go/Markdown fallback on `Ctrl+Alt+O` | took the fallback (2026-12-08) |
 | Plugin install from a git URL, per-capability approval | both | a store over one repo listing, no approval | take the install; the approval once a stranger's plugin is one keypress away |
 | Multi-root workspace (`.ttt` file) | yes | one root, sessions restore tabs | later — every path in the editor assumes one root |
 | GitHub PR review | `ttt <pr-url>`: commit walk, live diff | none | later, but a milestone of its own |

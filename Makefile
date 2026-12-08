@@ -19,7 +19,7 @@ PREFIX   ?= /usr/local
 # tests run on a developer machine with Delve/PHP installed and skip on CI,
 # so a Windows-local reading is about two points higher and would gate the
 # build on coverage CI can never reach.
-COVERAGE_BASELINE := 73.9
+COVERAGE_BASELINE := 74.1
 COVERAGE_SLACK    := 1
 
 BUILD_TARGETS := build-linux-amd64 build-linux-arm64 build-freebsd-amd64 \
@@ -28,7 +28,7 @@ BUILD_TARGETS := build-linux-amd64 build-linux-arm64 build-freebsd-amd64 \
 
 # help is the first rule, so it is the default target under both make flavors.
 .PHONY: help build test vet run clean dist install install-man
-.PHONY: fmt fmt-check race cover cover-check tui
+.PHONY: fmt fmt-check race cover cover-check tui chaos
 .PHONY: deb rpm pkg termux win-zip freebsd-port
 .PHONY: $(BUILD_TARGETS)
 
@@ -70,6 +70,9 @@ test: ## Run unit tests
 
 tui: ## Run the TUI regression harness (real pty, real frames)
 	$(GO) test -count=1 -timeout 8m ./tests/tui
+
+chaos: ## Seed-fuzz the editor model (DMED_CHAOS_SEEDS, DMED_CHAOS_STEPS, DMED_CHAOS_SEED)
+	DMED_CHAOS=1 $(GO) test ./internal/editor -run '^TestChaos$$' -count=1 -timeout 15m
 
 race: ## Run the race detector over the concurrent packages
 	$(GO) test -race -count=1 ./internal/agent/... ./internal/editor/...

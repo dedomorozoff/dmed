@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"runtime"
@@ -8,6 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"dmed/internal/ai"
+	"dmed/internal/config"
+	"dmed/internal/doctor"
 	"dmed/internal/editor"
 	"dmed/internal/execscript"
 	"dmed/internal/setup"
@@ -67,6 +71,7 @@ func main() {
 			fmt.Println("       dmed --dump-tokens  print the syntax token names a [theme] rule may name")
 			fmt.Println("       dmed --exec \"<script>\" [dir | files...]  drive the editor from a script and exit")
 			fmt.Println("       dmed --exec-file <path> [dir | files...]  the same, with the script read from a file")
+			fmt.Println("       dmed doctor       report terminal, LSP, DAP and AI support on this machine")
 			return
 		case "--dump-keys":
 			format := "md"
@@ -101,6 +106,9 @@ func main() {
 				src = string(b)
 			}
 			runExec(src, os.Args[3:])
+			return
+		case "doctor":
+			runDoctor()
 			return
 		case "-v", "--version":
 			fmt.Printf("dmed %s\n", version)
@@ -139,6 +147,32 @@ func runExec(src string, args []string) {
 		fmt.Fprintf(os.Stderr, "dmed --exec: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// runDoctor reports what the machine can do. It is a plain text command on
+// purpose: the answer has to survive being pasted into a bug report, where a
+// styled TUI panel does not.
+func runDoctor() {
+	root := doctor.ProjectRoot()
+	cfg := config.Load(root)
+	o := doctor.Options{
+		Version:     version,
+		ConfigFiles: doctor.ConfigPaths(root),
+		AICfg:       cfg.AI,
+	}
+	if !cfg.AI.Unconfigured() {
+		preset := config.ResolvePreset(cfg.AI.Provider)
+		url := cfg.AI.OllamaURL
+		if url == "" {
+			url = preset.BaseURL
+		}
+		prov := ai.NewProvider(ai.ConfigFor(
+			ai.ProviderType(preset.Kind), url, cfg.AI.Model, cfg.AI.APIKey,
+			cfg.AI.APIPath, cfg.AI.ModelsPath, 0,
+		))
+		o.AIProbe = func(ctx context.Context) ([]string, error) { return prov.Models(ctx) }
+	}
+	doctor.Print(os.Stdout, o)
 }
 
 // runUpdate checks GitHub for a newer release and, if one exists, downloads

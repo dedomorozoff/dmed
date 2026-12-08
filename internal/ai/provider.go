@@ -208,6 +208,22 @@ func normalizeProviderURL(u string) string {
 	return parsed.String()
 }
 
+// ConfigFor builds a provider configuration from the flat settings the editor
+// stores in `[ai]`. It is what `dmed doctor` and the chat both call, so the
+// endpoint a doctor probe names is the endpoint the chat would dial — including
+// the non-/v1 APIPath and ModelsPath a Pollinations-style provider needs.
+func ConfigFor(kind ProviderType, url, model, key, apiPath, modelsPath string, timeout time.Duration) Config {
+	return Config{
+		Type:            kind,
+		URL:             url,
+		Model:           model,
+		APIKey:          key,
+		APIPath:         apiPath,
+		ModelsPath:      modelsPath,
+		ResponseTimeout: timeout,
+	}
+}
+
 func NewProvider(cfg Config) Provider {
 	if cfg.URL == "" {
 		switch cfg.Type {

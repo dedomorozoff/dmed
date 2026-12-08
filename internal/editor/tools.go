@@ -60,14 +60,7 @@ func (m *Model) aiProvider(model string) ai.Provider {
 		// unless response_timeout says otherwise.
 		timeout := m.aiResponseTimeout()
 		p := config.PollinationsPreset()
-		m.ai = ai.NewProvider(ai.Config{
-			Type:            ai.OpenAIProvider,
-			URL:             m.aiFreeURL(p.BaseURL),
-			APIPath:         p.APIPath,
-			ModelsPath:      p.ModelsPath,
-			Model:           model,
-			ResponseTimeout: timeout,
-		})
+		m.ai = ai.NewProvider(ai.ConfigFor(ai.OpenAIProvider, m.aiFreeURL(p.BaseURL), model, "", p.APIPath, p.ModelsPath, timeout))
 		return m.ai
 	}
 	// The wire kind comes from the preset the label resolves to, not from the
@@ -83,15 +76,7 @@ func (m *Model) aiProvider(model string) ai.Provider {
 	if m.ai != nil && m.aiKey == key {
 		return m.ai
 	}
-	m.ai = ai.NewProvider(ai.Config{
-		Type:            kind,
-		URL:             m.cfg.AI.OllamaURL,
-		Model:           model,
-		APIKey:          m.cfg.AI.APIKey,
-		APIPath:         m.cfg.AI.APIPath,
-		ModelsPath:      m.cfg.AI.ModelsPath,
-		ResponseTimeout: m.aiResponseTimeout(),
-	})
+	m.ai = ai.NewProvider(ai.ConfigFor(kind, m.cfg.AI.OllamaURL, model, m.cfg.AI.APIKey, m.cfg.AI.APIPath, m.cfg.AI.ModelsPath, m.aiResponseTimeout()))
 	m.aiKey = key
 	return m.ai
 }

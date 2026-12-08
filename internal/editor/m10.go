@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"dmed/internal/lsp"
+	"dmed/internal/outline"
 )
 
 // M10 — LSP to the end: diagnostics navigation, hover, references, outline.
@@ -322,7 +324,10 @@ type lspOutlineMsg struct {
 	err  error
 }
 
-// startOutlineCmd asks for the document symbols of the active tab.
+// startOutlineCmd asks for the document symbols of the active tab. A file type
+// with no language server — or one whose server is not installed — falls back
+// to the built-in scanner in internal/outline, so the outline answers on a bare
+// server instead of refusing the key.
 func (m *Model) startOutlineCmd() tea.Cmd {
 	t := m.cur()
 	if t == nil || t.path == "" {
@@ -330,8 +335,10 @@ func (m *Model) startOutlineCmd() tea.Cmd {
 	}
 	cmd, _, lang := m.lspResolve(strings.ToLower(filepath.Ext(t.path)))
 	if cmd == "" {
-		m.msg = m.t("msg.no_lsp")
-		return nil
+		return m.showLocalOutline(t)
+	}
+	if _, err := exec.LookPath(cmd); err != nil {
+		return m.showLocalOutline(t)
 	}
 	if m.lspClient == nil {
 		m.ensureLSP()
@@ -348,6 +355,49 @@ func (m *Model) startOutlineCmd() tea.Cmd {
 		syms, err := c.DocumentSymbols(path)
 		return lspOutlineMsg{syms: syms, err: err}
 	}
+}
+
+// showLocalOutline opens the panel from the built-in scanner. It returns nil
+// because there is nothing to wait for: the scan is a parse of a file already
+// in memory.
+func (m *Model) showLocalOutline(t *tab) tea.Cmd {
+	syms, ok := localOutlineFor(t.path, t.buf.Text())
+	if !ok {
+		m.msg = m.t("msg.no_lsp")
+		return nil
+	}
+	if len(syms) == 0 {
+		m.msg = m.t("msg.no_symbols")
+		return nil
+	}
+	m.outline = syms
+	m.outlineSel = 0
+	m.outlineOff = 0
+	m.outlineOpen = true
+	m.msg = m.t("msg.outline_local")
+	return nil
+}
+
+// localOutlineFor converts the TUI-free scan into the panel's symbol shape.
+// ok is false when the file type has no local scanner at all, which is a
+// different answer from "the scanner found nothing".
+func localOutlineFor(path, text string) ([]lsp.DocumentSymbol, bool) {
+	syms := outline.Local(path, []byte(text))
+	if syms == nil {
+		return nil, false
+	}
+	out := make([]lsp.DocumentSymbol, 0, len(syms))
+	for _, s := range syms {
+		out = append(out, lsp.DocumentSymbol{
+			Name:      s.Name,
+			Kind:      s.Kind,
+			Line:      s.Line,
+			Col:       s.Col,
+			Detail:    s.Detail,
+			Selection: s.Line,
+		})
+	}
+	return out, true
 }
 
 func (m *Model) handleOutlineMsg(msg lspOutlineMsg) {

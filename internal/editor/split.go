@@ -96,17 +96,28 @@ func recordRecent(recent []int, idx int) []int {
 }
 
 func (m Model) editorAreaWidth() int {
-	return m.width - m.leftRailWidth() - m.rightRailWidth()
+	// The rails are sized from preferences, not from what the window actually
+	// has: a narrow terminal can leave no editor area at all, and a negative
+	// width reaches strings.Repeat in the split separator.
+	w := m.width - m.leftRailWidth() - m.rightRailWidth()
+	if w < 0 {
+		return 0
+	}
+	return w
 }
 
 func (m Model) paneTotalWidth(paneIdx int) int {
 	ew := m.editorAreaWidth()
 	if m.layout == splitVert {
 		sep := 1
-		if paneIdx == 0 {
-			return (ew - sep) / 2
+		w := (ew - sep) / 2
+		if paneIdx != 0 {
+			w = ew - sep - (ew-sep)/2
 		}
-		return ew - sep - (ew-sep)/2
+		if w < 0 {
+			return 0
+		}
+		return w
 	}
 	return ew
 }
@@ -133,10 +144,14 @@ func (m Model) paneViewHeight(paneIdx int) int {
 // only in split mode, where paneViewHeight still counts it for hit-testing
 // and cell geometry.
 func (m Model) paneContentHeight(paneIdx int) int {
-	if m.layout == splitNone {
-		return m.paneViewHeight(paneIdx)
+	h := m.paneViewHeight(paneIdx)
+	if m.layout != splitNone {
+		h-- // the pane's own tab strip row
 	}
-	return m.paneViewHeight(paneIdx) - 1
+	if h < 0 {
+		return 0
+	}
+	return h
 }
 
 func (m *Model) splitVert() {

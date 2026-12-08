@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -323,6 +325,7 @@ func (m *Model) runProjectSearch() tea.Cmd {
 	m.projSearchScan = true
 	query := string(m.projSearchQ)
 	regex := m.projSearchRegex
+	filter := newPathFilter(string(m.projSearchInc), string(m.projSearchExc))
 	skip := m.newProjectSkip()
 	base := m.baseDir()
 	ch := make(chan projSearchMsg, 8)
@@ -338,7 +341,7 @@ func (m *Model) runProjectSearch() tea.Cmd {
 			}
 			batch = nil
 		}
-		_ = searchProject(base, skip, sm, func(rel string, ln int, line []rune, hits []searchMatch) bool {
+		_ = searchProject(base, skip, filter, sm, func(rel string, ln int, line []rune, hits []searchMatch) bool {
 			for _, hit := range hits {
 				batch = append(batch, projHit{
 					path: rel,
@@ -380,16 +383,85 @@ func (m *Model) handleProjSearchMessage(msg projSearchMsg) {
 	}
 }
 
+// pathFilter narrows a project walk by file globs: the `-g` half of rg, with
+// the file-finder's pattern language (`**`, `?`, character classes). A pattern
+// without a slash matches the base name, so `*.go` means "every Go file" and
+// not only the ones at the root; a pattern with one matches the path relative to
+// the project root, so `internal/**` works as it reads. Patterns are separated
+// by commas, because the prompt is one line and a comma cannot be part of a
+// path on any platform the editor runs on. An un-compilable pattern matches
+// nothing rather than everything: the editorconfig rule, and the only one a
+// search can state honestly.
+type pathFilter struct {
+	include []string
+	exclude []string
+}
+
+func newPathFilter(include, exclude string) pathFilter {
+	return pathFilter{include: splitGlobList(include), exclude: splitGlobList(exclude)}
+}
+
+func splitGlobList(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if part = strings.TrimSpace(filepath.ToSlash(part)); part != "" {
+			out = append(out, strings.TrimPrefix(part, "./"))
+		}
+	}
+	return out
+}
+
+// empty reports whether the filter lets everything through.
+func (f pathFilter) empty() bool { return len(f.include) == 0 && len(f.exclude) == 0 }
+
+// allow reports whether rel (slash-separated, relative to the root) is in the
+// set the user asked to search.
+func (f pathFilter) allow(rel string) bool {
+	rel = filepath.ToSlash(rel)
+	if len(f.include) > 0 && !matchAnyGlob(f.include, rel) {
+		return false
+	}
+	return !matchAnyGlob(f.exclude, rel)
+}
+
+func matchAnyGlob(pats []string, rel string) bool {
+	for _, pat := range pats {
+		target := rel
+		if !strings.Contains(pat, "/") {
+			target = path.Base(rel)
+		}
+		if matchGlob(pat, target) {
+			return true
+		}
+	}
+	return false
+}
+
+// describe is the status-line form: what is being searched and what is not.
+func (f pathFilter) describe() string {
+	var parts []string
+	if len(f.include) > 0 {
+		parts = append(parts, strings.Join(f.include, ","))
+	}
+	if len(f.exclude) > 0 {
+		parts = append(parts, "−"+strings.Join(f.exclude, ","))
+	}
+	return strings.Join(parts, " ")
+}
+
 // searchProject scans every readable file under root with the matcher, calling
 // visit per matching line. It shares the walk and skip rules with the AI
 // filesystem tools (walkProject + projectSkip). visit returns false to stop
 // the scan; the stop reason is surfaced as the error, matching how
 // filepath.Walk carries fn errors.
-func searchProject(base string, skip projectSkip, sm *searchMatcher, visit func(rel string, ln int, line []rune, hits []searchMatch) bool) error {
+func searchProject(base string, skip projectSkip, filter pathFilter, sm *searchMatcher, visit func(rel string, ln int, line []rune, hits []searchMatch) bool) error {
 	var stop error
 	_ = walkProject(base, skip, func(p string, info os.FileInfo) error {
 		rel, rerr := filepath.Rel(base, p)
 		if rerr != nil {
+			return nil
+		}
+		if !filter.allow(rel) {
 			return nil
 		}
 		f, err := os.Open(p)
@@ -426,6 +498,9 @@ func (m *Model) handleProjSearch(s string, msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return m.handleProjReplList(s, msg)
 	}
+	if m.projGlobOpen {
+		return m.handleProjGlobs(s, msg)
+	}
 	if m.projSearchInput {
 		return m.handleProjSearchInput(s, msg)
 	}
@@ -448,6 +523,12 @@ func (m *Model) handleProjSearch(s string, msg tea.KeyPressMsg) tea.Cmd {
 		if i := m.projSearchSel; len(m.projSearchHits) > 0 && i < len(m.projSearchHits) {
 			m.openProjHit(m.projSearchHits[i])
 		}
+	case "proj-search.globs":
+		// Two glob fields share one prompt line: a third input box in the
+		// results list would be a form to learn, while `g` is one key the hint
+		// row names and Tab moves between the two halves.
+		m.projGlobOpen = true
+		m.projGlobField = 0
 	case paneUnbound:
 		return nil
 	default:
@@ -485,6 +566,45 @@ func (m *Model) handleProjSearchInput(s string, msg tea.KeyPressMsg) tea.Cmd {
 // stopProjectSearch closes the panel. An in-flight scan is orphaned (its
 // generation) rather than cancelled: the sweep is cheap and the model does not
 // need to sit around waiting on a goroutine address.
+// handleProjGlobs drives the file-glob prompt: Tab moves between the include
+// and exclude fields, Enter re-runs the search with them, Esc goes back to the
+// results without touching them. The filters are stored separately from the
+// query, so running a new query keeps the file type the user narrowed to.
+func (m *Model) handleProjGlobs(s string, msg tea.KeyPressMsg) tea.Cmd {
+	switch m.paneCmd("proj-glob", s) {
+	case "proj-glob.close":
+		m.projGlobOpen = false
+	case "proj-glob.apply":
+		m.projGlobOpen = false
+		if len(m.projSearchQ) == 0 {
+			return nil
+		}
+		return m.runProjectSearch()
+	case "proj-glob.next":
+		m.projGlobField = (m.projGlobField + 1) % 2
+	case "proj-glob.erase":
+		if f := m.projGlobFieldRunes(); len(*f) > 0 {
+			*f = (*f)[:len(*f)-1]
+		}
+	case paneUnbound:
+		return nil
+	default:
+		if len(msg.Text) > 0 {
+			f := m.projGlobFieldRunes()
+			*f = append(*f, []rune(msg.Text)...)
+		}
+	}
+	return nil
+}
+
+// projGlobFieldRunes points at the field Tab last focused.
+func (m *Model) projGlobFieldRunes() *[]rune {
+	if m.projGlobField == 1 {
+		return &m.projSearchExc
+	}
+	return &m.projSearchInc
+}
+
 func (m *Model) stopProjectSearch() {
 	m.projSearchOpen = false
 	m.projSearchGen++
@@ -566,15 +686,27 @@ func (m Model) projSearchStatus() string {
 	if m.projSearchScan {
 		return m.t("psearch.scanning")
 	}
+	status := ""
 	if len(m.projSearchHits) > 0 {
-		return fmt.Sprintf(" [%d]", len(m.projSearchHits))
+		status = fmt.Sprintf(" [%d]", len(m.projSearchHits))
+	} else {
+		status = m.t("psearch.no_matches")
 	}
-	return m.t("psearch.no_matches")
+	// The filter is part of the answer to "why is this list empty": a query
+	// that finds nothing because `*.go` is still on from a previous search
+	// must say so rather than look broken.
+	if d := newPathFilter(string(m.projSearchInc), string(m.projSearchExc)).describe(); d != "" {
+		status += " · " + d
+	}
+	return status
 }
 
 func (m Model) projSearchHint() string {
 	if m.projSearchRepl {
 		return m.projReplHint()
+	}
+	if m.projGlobOpen {
+		return m.t("psearch.hint_globs")
 	}
 	if m.projSearchInput {
 		return m.t("psearch.hint_input")

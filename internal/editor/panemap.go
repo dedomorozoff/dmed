@@ -410,6 +410,13 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "proj-search-input.run", chords: []string{"enter"}},
 		{act: "proj-search-input.erase", chords: []string{"backspace"}, flags: protected},
 	},
+	// proj-glob: the two file-glob fields of Find in Project
+	"proj-glob": {
+		{act: "proj-glob.close", chords: []string{"esc"}, flags: protected},
+		{act: "proj-glob.next", chords: []string{"tab"}},
+		{act: "proj-glob.apply", chords: []string{"enter"}},
+		{act: "proj-glob.erase", chords: []string{"backspace"}, flags: protected},
+	},
 	// proj-search
 	"proj-search": {
 		{act: "proj-search.close", chords: []string{"esc", "ctrl+c"}, flags: protected},
@@ -418,6 +425,7 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "proj-search.page-down", chords: []string{"pgdown"}},
 		{act: "proj-search.down", chords: []string{"down", "j", "ctrl+n"}},
 		{act: "proj-search.open", chords: []string{"enter"}},
+		{act: "proj-search.globs", chords: []string{"g"}},
 	},
 	// proj-repl-input
 	"proj-repl-input": {

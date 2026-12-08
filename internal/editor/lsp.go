@@ -73,39 +73,10 @@ func waitForLSPExit(ch chan lspExitMsg) tea.Cmd {
 // lspServerFor maps a file extension to its LSP server command + language id.
 // Empty command means no LSP support for that extension. The server is only
 // started if the binary is found on PATH, so absent servers degrade gracefully
-// to word-based completion.
+// to word-based completion. The table itself lives in internal/lsp, shared
+// with `dmed doctor`.
 func lspServerFor(ext string) (cmd string, args []string, langID string) {
-	switch ext {
-	case ".go":
-		return "gopls", nil, "go"
-	case ".py":
-		return "pyright-langserver", []string{"--stdio"}, "python"
-	case ".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".jsx":
-		return "typescript-language-server", []string{"--stdio"}, "typescript"
-	case ".rs":
-		return "rust-analyzer", nil, "rust"
-	case ".c", ".h":
-		return "clangd", nil, "c"
-	case ".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".h++":
-		return "clangd", nil, "cpp"
-	case ".lua":
-		return "lua-language-server", nil, "lua"
-	case ".rb":
-		return "solargraph", []string{"stdio"}, "ruby"
-	case ".php":
-		return "intelephense", []string{"--stdio"}, "php"
-	case ".zig":
-		return "zls", nil, "zig"
-	case ".json":
-		return "vscode-json-languageserver", []string{"--stdio"}, "json"
-	case ".yaml", ".yml":
-		return "yaml-language-server", []string{"--stdio"}, "yaml"
-	case ".css", ".scss", ".less":
-		return "vscode-css-languageserver", []string{"--stdio"}, "css"
-	case ".html":
-		return "vscode-html-languageserver", []string{"--stdio"}, "html"
-	}
-	return "", nil, ""
+	return lsp.ServerFor(ext)
 }
 
 // lspResolve is the config-aware variant of lspServerFor: the master [lsp]
@@ -146,27 +117,7 @@ func (m Model) lspResolve(ext string) (cmd string, args []string, langID string)
 // lspInstallFor returns the command that installs the given LSP server binary,
 // or "" if there's no known way to install it.
 func lspInstallFor(bin string) string {
-	switch bin {
-	case "gopls":
-		return "go install golang.org/x/tools/gopls@latest"
-	case "pyright-langserver":
-		return "npm i -g pyright"
-	case "typescript-language-server":
-		return "npm i -g typescript-language-server typescript"
-	case "rust-analyzer":
-		return "rustup component add rust-analyzer"
-	case "clangd":
-		return "install LLVM (clangd ships with it): https://clangd.llvm.org/installation"
-	case "solargraph":
-		return "gem install solargraph"
-	case "intelephense":
-		return "npm i -g intelephense"
-	case "vscode-json-languageserver", "vscode-css-languageserver", "vscode-html-languageserver":
-		return "npm i -g vscode-langservers-extracted"
-	case "yaml-language-server":
-		return "npm i -g yaml-language-server"
-	}
-	return ""
+	return lsp.InstallFor(bin)
 }
 
 // lspMissingHint returns an install hint for path if its language uses an LSP

@@ -443,12 +443,21 @@ type Model struct {
 	projSearchInput bool // prompt mode (true) vs results navigation
 	projSearchQ     []rune
 	projSearchRegex bool
-	projSearchHits  []projHit
-	projSearchSel   int
-	projSearchOff   int
-	projSearchGen   int  // one generation stamps both scans of this panel
-	projSearchScan  bool // a background walk is in flight
-	projSearchCh    chan projSearchMsg
+	// File globs narrow the walk (`g` in the results list): patterns are
+	// comma-separated, a pattern with no slash matches the base name, one with
+	// a slash the project-relative path, and `**` works as in GLOB. They
+	// survive a new query: a file type is a property of the search, not of the
+	// words typed into it.
+	projSearchInc  []rune
+	projSearchExc  []rune
+	projGlobOpen   bool
+	projGlobField  int // 0 files, 1 skip
+	projSearchHits []projHit
+	projSearchSel  int
+	projSearchOff  int
+	projSearchGen  int  // one generation stamps both scans of this panel
+	projSearchScan bool // a background walk is in flight
+	projSearchCh   chan projSearchMsg
 
 	// Replace in project (Ctrl+Shift+R): the same panel with a second field. The
 	// scan produces a file-level preview, and nothing is written until a diff
