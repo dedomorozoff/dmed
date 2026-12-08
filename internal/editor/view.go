@@ -650,14 +650,26 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 	// down; they are computed from the same display-row list, so a folded or
 	// wrapped top line names the right scope.
 	pins := m.stickyLines(paneIdx, disp, h)
+	// The breadcrumb strip is the pane's first row, above the pinned headers:
+	// it names the file and the declarations the caret is inside, and it is
+	// rebuilt from the tab's symbol cache rather than stored, so it follows a
+	// caret that only moved. breadRows already took the row out of the sticky
+	// budget, which is what keeps this row from pushing the text off the pane.
+	top := 0
+	if m.breadRows(paneIdx) > 0 && h > 0 {
+		if text, _ := m.breadcrumbRow(paneIdx); text != "" {
+			rows[0] = text
+			top = 1
+		}
+	}
 
-	for row := 0; row < h; row++ {
-		if row < len(pins) {
-			rows[row] = m.renderStickyRow(p, t, pins[row], gw, foldW, contentW, syntaxLines)
+	for row := top; row < h; row++ {
+		if row-top < len(pins) {
+			rows[row] = m.renderStickyRow(p, t, pins[row-top], gw, foldW, contentW, syntaxLines)
 			continue
 		}
 		var d dispRow
-		if di := p.offsetY + row - len(pins); di >= 0 && di < len(disp) {
+		if di := p.offsetY + row - top - len(pins); di >= 0 && di < len(disp) {
 			d = disp[di]
 		} else {
 			// Beyond the displayed content: a blank row.

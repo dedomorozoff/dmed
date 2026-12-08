@@ -382,6 +382,23 @@ The code is split into focused internal packages:
   out of the pane through `clampPaneOffset`, `maxScrollOffset` and the click
   mapping. `[editor] sticky_scroll` is the startup value; the toggle is
   session-only, like word wrap),
+  `breadcrumb.go` (the strip above the text naming the file and the
+  declarations the caret is inside. The chain is `symbolChain` over a flattened
+  range list — a span contains the caret when `Line ≤ caret ≤ EndLine`, and the
+  walk keeps only spans nested in the previous one, so two siblings claiming a
+  line cannot paint a chain that never existed. `breadChain` puts a method's
+  receiver in front of it, because in a Go file the type and the method are
+  sibling declarations; `localOutlineFor` is the source until a language server
+  is up, and `DocumentSymbols` takes over after that. The cache is per tab
+  (`breadSyms` + the buffer change counter it was read at), a request carries
+  `breadGen` and a reply for a superseded one is dropped; nothing here spawns a
+  server — the row is a hint, not a reason to start gopls. `layoutBreadcrumbs`
+  drops whole segments from the left until the row fits and returns the hit
+  boxes, so the mouse maps a cell to a segment without measuring ANSI. The row
+  is `breadRows` of the pane's own height — taken out of the sticky budget and
+  subtracted in `clickPosToLineCol` — which is what keeps the caret and the
+  pointer on the same line. `[editor] breadcrumbs` is the startup value; the
+  palette toggle is session-only),
   `tools.go` (agent tools:
   READ/SEARCH/LIST_DIR/GLOB/RUN/REPLACE/EDIT), `tools_fs.go` (shared project
   walk plus the LIST_DIR/GLOB tools), `tools_core.go` (`toolEnv`: the TUI-free
@@ -580,7 +597,10 @@ The code is split into focused internal packages:
   one row shape and one glyph table (which follows the real LSP SymbolKind
   numbers: 6 is a method, 11 an interface). `startOutlineCmd` uses it when the
   extension has no server or the binary is not on PATH, and says "built-in
-  scan" on the status bar.
+  scan" on the status bar. Every symbol carries an `EndLine` — a function's
+  closing brace, a heading's last line before the next heading of the same
+  level — because the breadcrumb strip asks which declarations *contain* a
+  line, and the outline panel is the only reader that never needed the end.
 - `internal/doctor/` — `dmed doctor`: terminal colour/input capabilities, LSP
   servers and DAP adapters on PATH, the config files in force, and an AI
   endpoint probe built with `ai.ConfigFor` (the same constructor the chat uses,

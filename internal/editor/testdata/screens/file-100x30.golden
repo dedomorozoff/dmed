@@ -1,4 +1,5 @@
  1:hello.go                                                                                    ◫  ▤ 
+hello.go › main                                                                                     
   1    package main                                                                                 
   2                                                                                                 
   3   ▾func main() {                                                                                
@@ -26,5 +27,4 @@
                                                                                                     
                                                                                                     
                                                                                                     
-                                                                                                    
- ▤  ⎇  ✦  ◉  ❯                                                              go LF UTF-8 Ln 1, Col 1 
+ ▤  ⎇  ✦  ◉  ❯                                                              go LF UTF-8 Ln 4, Col 1 

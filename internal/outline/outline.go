@@ -28,6 +28,11 @@ type Symbol struct {
 	Col    int
 	Detail string
 	Depth  int // 0 for a top-level declaration, 1 for a method or a nested heading
+	// EndLine closes the range the symbol covers: the last line of a function
+	// body, or the line before the next heading of the same level. The outline
+	// panel only needs the start, but breadcrumbs ask "which declarations
+	// contain this line", and that question has no answer without an end.
+	EndLine int
 }
 
 // The LSP SymbolKind numbers the local scanners emit. They are named here so
@@ -83,13 +88,21 @@ func Go(src []byte) []Symbol {
 		}
 		return pos.Line - 1, col
 	}
+	last := func(p token.Pos) int {
+		ln, _ := line(p)
+		return ln
+	}
 	var out []Symbol
-	add := func(name string, kind int, p token.Pos, detail string, depth int) {
+	add := func(name string, kind int, p, end token.Pos, detail string, depth int) {
 		if name == "" {
 			return
 		}
 		ln, col := line(p)
-		out = append(out, Symbol{Name: name, Kind: kind, Line: ln, Col: col, Detail: detail, Depth: depth})
+		e := last(end)
+		if e < ln {
+			e = ln
+		}
+		out = append(out, Symbol{Name: name, Kind: kind, Line: ln, Col: col, Detail: detail, Depth: depth, EndLine: e})
 	}
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
@@ -98,10 +111,10 @@ func Go(src []byte) []Symbol {
 				continue
 			}
 			if d.Recv != nil && len(d.Recv.List) > 0 {
-				add(d.Name.Name, KindMethod, d.Name.Pos(), "on "+recvType(d.Recv.List[0].Type), 1)
+				add(d.Name.Name, KindMethod, d.Name.Pos(), d.End(), "on "+recvType(d.Recv.List[0].Type), 1)
 				continue
 			}
-			add(d.Name.Name, KindFunction, d.Name.Pos(), "func", 0)
+			add(d.Name.Name, KindFunction, d.Name.Pos(), d.End(), "func", 0)
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
 				switch s := spec.(type) {
@@ -116,14 +129,14 @@ func Go(src []byte) []Symbol {
 					case *ast.InterfaceType:
 						kind, detail = KindInterface, "interface"
 					}
-					add(s.Name.Name, kind, s.Name.Pos(), detail, 0)
+					add(s.Name.Name, kind, s.Name.Pos(), s.Type.End(), detail, 0)
 				case *ast.ValueSpec:
 					kind, detail := KindVariable, "var"
 					if d.Tok == token.CONST {
 						kind, detail = KindConstant, "const"
 					}
 					for _, name := range s.Names {
-						add(name.Name, kind, name.Pos(), detail, 0)
+						add(name.Name, kind, name.Pos(), s.End(), detail, 0)
 					}
 				}
 			}
@@ -202,13 +215,24 @@ func Markdown(src []byte) []Symbol {
 			continue
 		}
 		out = append(out, Symbol{
-			Name:   title,
-			Kind:   KindNamespace,
-			Line:   i,
-			Col:    indent,
-			Detail: strings.Repeat("#", hashes),
-			Depth:  hashes - 1,
+			Name:    title,
+			Kind:    KindNamespace,
+			Line:    i,
+			Col:     indent,
+			Detail:  strings.Repeat("#", hashes),
+			Depth:   hashes - 1,
+			EndLine: len(lines) - 1,
 		})
+	}
+	// A heading owns every line up to the next heading of the same or a
+	// shallower level, which is what makes a chain out of a README.
+	for i := range out {
+		for j := i + 1; j < len(out); j++ {
+			if out[j].Depth <= out[i].Depth {
+				out[i].EndLine = out[j].Line - 1
+				break
+			}
+		}
 	}
 	return out
 }

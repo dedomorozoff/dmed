@@ -481,6 +481,12 @@ Wrap long lines to the pane width (default: false; Alt+Z toggles).
 .It Sy sticky_scroll Ns = Ns Ar bool
 Pin the enclosing block headers above the viewport while the pane is scrolled
 into a block (default: true; Alt+V toggles).
+.It Sy breadcrumbs Ns = Ns Ar bool
+Name the file and the declarations the caret is inside on one dim row above the
+text (default: true). The chain comes from the language server, or from the
+built-in Go/Markdown scan while none is running; clicking a segment jumps to the
+declaration. "View: Toggle Breadcrumbs" in the palette switches it for the
+session.
 .It Sy format_on_save Ns = Ns Ar bool
 Run the language server's formatter before Ctrl+S writes the file (default:
 false). The write waits for the formatter's answer, and a formatter that fails

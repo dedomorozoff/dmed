@@ -660,10 +660,11 @@ func TestMouseClick(t *testing.T) {
 	m.width, m.height = 80, 24
 
 	// Click on the first editor row, at the gutter+space after leftRail.
-	// Row 1 = first editor line (y=1 in 0-indexed). x must skip gutter.
+	// Row 0 is the tab bar, row 1 the breadcrumb strip the file opens with, so
+	// the first buffer line is screen row 2. x must skip the gutter.
 	gw := m.gutterWidthForTab(&m.tabs[0])
 	leftW := m.leftRailWidth()
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw + 2, Y: 1})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw + 2, Y: 2})
 
 	// Cursor should be on line 0.
 	if m.cur().buf.CurLine() != 0 {

@@ -23,6 +23,9 @@ func stickyModel(t *testing.T, src string) Model {
 	m := New()
 	m.width, m.height = 60, 12
 	m.sticky = true
+	// These tests are about the pinned headers; the breadcrumb strip is its
+	// own row above them and is covered by breadcrumb_test.go.
+	m.bread = false
 	m.tabs = []tab{{buf: buffer.Load(src)}}
 	m.panes[0].tabIdx = 0
 	return m

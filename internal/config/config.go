@@ -161,6 +161,10 @@ type EditorConfig struct {
 	// a pane is scrolled into a block, so the function or class the code
 	// belongs to never scrolls out of sight.
 	StickyScroll bool
+	// Breadcrumbs paints the file and the chain of declarations the caret is
+	// inside as one dim row above the text (Go and Markdown without a
+	// language server). It costs one row per pane.
+	Breadcrumbs bool
 	// FormatOnSave runs the language server's formatter before Ctrl+S writes
 	// the file, so what lands on disk is laid out, not just saved.
 	FormatOnSave bool
@@ -319,6 +323,7 @@ func Settings(cfg Config) []Setting {
 		{"editor", "line_numbers", strconv.FormatBool(cfg.Editor.LineNumbers)},
 		{"editor", "word_wrap", strconv.FormatBool(cfg.Editor.WordWrap)},
 		{"editor", "sticky_scroll", strconv.FormatBool(cfg.Editor.StickyScroll)},
+		{"editor", "breadcrumbs", strconv.FormatBool(cfg.Editor.Breadcrumbs)},
 		{"editor", "format_on_save", strconv.FormatBool(cfg.Editor.FormatOnSave)},
 		{"editor", "check_updates", strconv.FormatBool(cfg.Editor.CheckUpdates)},
 		{"editor", "skipped_dirs", strings.Join(cfg.Editor.SkippedDirs, ",")},
@@ -416,6 +421,7 @@ func Defaults() Config {
 			LineNumbers:  true,
 			WordWrap:     false,
 			StickyScroll: true,
+			Breadcrumbs:  true,
 			CheckUpdates: true,
 			SkippedDirs:  []string{".git", "node_modules"},
 		},
@@ -629,6 +635,9 @@ func loadFile(path string, cfg *Config) {
 		}
 		if v, ok := s["sticky_scroll"]; ok {
 			cfg.Editor.StickyScroll = parseBool(v)
+		}
+		if v, ok := s["breadcrumbs"]; ok {
+			cfg.Editor.Breadcrumbs = parseBool(v)
 		}
 		if v, ok := s["format_on_save"]; ok {
 			cfg.Editor.FormatOnSave = parseBool(v)

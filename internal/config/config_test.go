@@ -192,6 +192,36 @@ func TestLoadStickyScroll(t *testing.T) {
 	}
 }
 
+func TestLoadBreadcrumbs(t *testing.T) {
+	cfg := Defaults()
+	if !cfg.Editor.Breadcrumbs {
+		t.Error("breadcrumbs should default to true")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	if err := os.WriteFile(path, []byte("[editor]\nbreadcrumbs = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadFile(path, &cfg)
+	if cfg.Editor.Breadcrumbs {
+		t.Error("breadcrumbs = true, want the file's false")
+	}
+
+	found := false
+	for _, s := range Settings(cfg) {
+		if s.Section == "editor" && s.Key == "breadcrumbs" {
+			found = true
+			if s.Value != "false" {
+				t.Errorf("breadcrumbs setting = %q, want false", s.Value)
+			}
+		}
+	}
+	if !found {
+		t.Error("Settings does not list breadcrumbs")
+	}
+}
+
 func TestLoadFormatOnSave(t *testing.T) {
 	cfg := Defaults()
 	if cfg.Editor.FormatOnSave {

@@ -88,22 +88,23 @@ func TestGutterClickTogglesBreakpointAndBookmark(t *testing.T) {
 	leftW := m.leftRailWidth()
 
 	// Left click anywhere in the gutter toggles a breakpoint at that line.
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 2})
+	// The breadcrumb strip is row 1, so buffer line n is painted at Y = n + 1.
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 3})
 	if !m.dapBreak[abs][2] {
 		t.Fatal("left gutter click must set a breakpoint at line 2")
 	}
 	// Click again → toggles off, and the cursor must not move into the line.
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 2})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 3})
 	if m.dapBreak[abs][2] {
 		t.Fatal("second left gutter click must remove the breakpoint")
 	}
 
 	// Middle click (the wheel button) toggles a bookmark instead.
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 1, Button: tea.MouseMiddle})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 2, Button: tea.MouseMiddle})
 	if !m.bookmarks[abs][1] {
 		t.Fatal("middle gutter click must set a bookmark at line 1")
 	}
-	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 1, Button: tea.MouseMiddle})
+	_ = m.handleMouseClick(tea.MouseClickMsg{X: leftW + gw/2, Y: 2, Button: tea.MouseMiddle})
 	if m.bookmarks[abs][1] {
 		t.Fatal("second middle gutter click must remove the bookmark")
 	}

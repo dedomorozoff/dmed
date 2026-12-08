@@ -52,6 +52,11 @@ into is exactly where you cannot `apt install` a toolchain.
   class you are inside never scroll out of sight. Click a pinned header to jump
   to it.
 - **Find & replace** in file (`Ctrl+F`/`Ctrl+H`) with regex; `F3`/`Shift+F3` walk matches
+- **Breadcrumbs** (`[editor] breadcrumbs`): one dim row above the text naming the
+  file and the declarations the caret is inside — `main.go › Queue › Push` — from
+  the language server, or from the built-in Go/Markdown scan before it is up.
+  Click a segment to jump; a narrow pane drops the left end, never the name
+  you are in. Toggle from the palette.
 - **Word wrap** (`Alt+Z`), sticky goal column, move lines (`Alt+↑/↓`), duplicate/delete line, `Ctrl+/` toggle comment
 - **Fuzzy file finder** (`Ctrl+O`/`F3`) over the project tree
 - **Find & replace in the project** (`Ctrl+Shift+F`, `Ctrl+Shift+R` to replace): a streamed scan with smart case and regex. `g` in the results opens two glob fields on one row — `files:` and `skip:` — comma-separated, `*.go` matching the base name and `internal/**` the path, `**` as in GLOB; the active filter is named beside the count, so an empty list says why. Replace previews each file, reviews the combined diff, and writes through the same atomic `agent.Applier` the AI uses (files with unsaved edits and non-UTF-8 files are listed as excluded, never written).
@@ -328,6 +333,7 @@ syntax_theme = monokai      # any chroma style name
 line_numbers = true
 word_wrap = false           # wrap long lines to pane width (Alt+Z toggles)
 sticky_scroll = true        # pin enclosing block headers above the viewport (Alt+V toggles)
+breadcrumbs = true          # the file and enclosing declarations, one row above the text
 format_on_save = false      # run the language server's formatter before Ctrl+S writes the file
 skipped_dirs = .git,node_modules,vendor
 

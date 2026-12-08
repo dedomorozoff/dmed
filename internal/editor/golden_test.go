@@ -117,7 +117,15 @@ func TestGoldenScreens(t *testing.T) {
 		{
 			name:  "file-100x30",
 			build: func() Model { return New("hello.go") },
-			msgs:  []tea.Msg{tea.WindowSizeMsg{Width: 100, Height: 30}},
+			msgs: []tea.Msg{
+				tea.WindowSizeMsg{Width: 100, Height: 30},
+				// Down into the function body: the breadcrumb strip has nothing
+				// to name on the `package` line, and the point of the screen is
+				// the chain it paints once the caret is inside a declaration.
+				tea.KeyPressMsg{Code: tea.KeyDown},
+				tea.KeyPressMsg{Code: tea.KeyDown},
+				tea.KeyPressMsg{Code: tea.KeyDown},
+			},
 		},
 		{
 			name:  "narrow-40x14",

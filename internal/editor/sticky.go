@@ -33,6 +33,7 @@ func (m Model) stickyLines(paneIdx int, disp []dispRow, h int) []int {
 // to ask what the bottom would look like before the pane is there, because the
 // headers the bottom reveals are exactly the rows the last lines must clear.
 func (m Model) stickyLinesAt(paneIdx int, disp []dispRow, h, offsetY int) []int {
+	h -= m.breadRows(paneIdx)
 	if !m.sticky || h < 4 || len(disp) == 0 {
 		return nil
 	}

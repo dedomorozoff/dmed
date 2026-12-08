@@ -1393,11 +1393,17 @@ point of writing them down is not to plan the same work twice.
       server or the binary is not on PATH, and says "built-in scan" on the
       status bar; the glyph table now follows the real LSP SymbolKind numbers
       (6 is a method, 11 an interface).
-- [ ] **Breadcrumbs** (`file > struct > method`) from the document symbols the
-      outline already fetches. A "Jump to Symbol in Workspace" already exists as
-      `Ctrl+Alt+T`; `Ctrl+Shift+O` is taken by take-ours in merge conflicts, so a
-      second chord would have to be chosen deliberately. Still open — it needs a
-      per-tab symbol cache and a row, not just a formatter.
+- [x] **Breadcrumbs** (`file > struct > method`) from the document symbols the
+      outline already fetches. Done 2026-12-08: one dim row at the top of every
+      pane's text area, rebuilt from the caret on each frame — `main.go › Queue ›
+      Push › if` — with the innermost name in bright text. Symbols come from the
+      language server once it is up and from `internal/outline` before that
+      (Go/Markdown, now carrying an `EndLine` per declaration), cached per tab
+      against the buffer's change counter. A click on a segment jumps to the
+      declaration and records the jump; a narrow pane drops whole segments from
+      the left (`… › method`) instead of truncating the one the reader asked
+      about. `[editor] breadcrumbs` and a palette toggle; the row is taken out
+      of the pane's own height, so scroll bounds and hit-testing agree.
 - [x] **`dmed doctor`.** Done 2026-12-08: `internal/doctor` reports the
       terminal's colour and input capabilities, every language server and debug
       adapter on PATH (with the install line for a missing one), the config

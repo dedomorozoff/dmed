@@ -35,12 +35,18 @@ func TestStickyContextKeepsTheBlockHeader(t *testing.T) {
 	s.WaitFor("Ln 53", settleWait)
 
 	rows := s.Rows()
-	if len(rows) < 2 {
+	if len(rows) < 3 {
 		t.Fatalf("the frame has no editor row:\n%s", s.Screen())
 	}
-	// Row 0 is the tab bar, row 1 the top of the pane: the pinned header.
-	if !strings.Contains(rows[1], "stickyHeader") {
-		t.Fatalf("the function header did not stay pinned; row 1 = %q\n%s", rows[1], s.Screen())
+	// Row 0 is the tab bar, row 1 the breadcrumb strip, row 2 the top of the
+	// pane: the pinned header. The fixture has no `package` clause (a valid
+	// scratch buffer, not a compiling file), so the strip can only name the
+	// file — which is what a chain with no symbols looks like.
+	if !strings.Contains(rows[1], "code.go") {
+		t.Fatalf("row 1 is not the breadcrumb strip: %q\n%s", rows[1], s.Screen())
+	}
+	if !strings.Contains(rows[2], "stickyHeader") {
+		t.Fatalf("the function header did not stay pinned; row 2 = %q\n%s", rows[2], s.Screen())
 	}
 	// The buffer itself has scrolled on: the body is on screen below the pin.
 	if !strings.Contains(s.Screen(), "bodyCall") {
@@ -48,8 +54,8 @@ func TestStickyContextKeepsTheBlockHeader(t *testing.T) {
 	}
 	// The pinned row says it is pinned: the glyph marks the gutter cell the
 	// diagnostics normally own, so a reader never mistakes it for line 1.
-	if !strings.Contains(rows[1], stickyPin) {
-		t.Fatalf("row 1 is not marked as a pinned header: %q", rows[1])
+	if !strings.Contains(rows[2], stickyPin) {
+		t.Fatalf("row 2 is not marked as a pinned header: %q", rows[2])
 	}
 
 	s.Press("ctrl+q")

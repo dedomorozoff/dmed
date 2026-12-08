@@ -81,6 +81,12 @@ type tab struct {
 	// modSeen is the buffer change counter the buffer:modified publication
 	// last saw; the per-frame compare notices a move without a text compare.
 	modSeen uint64
+	// breadSyms is the flattened document-symbol cache behind the breadcrumb
+	// row, keyed by the buffer change counter it was read at (breadChanges).
+	// breadInflight keeps one document-symbol request per tab in the air.
+	breadSyms     []symSpan
+	breadChanges  uint64
+	breadInflight bool
 }
 
 // wrapSeg describes one screen row of a wrapped (or plain) buffer line: the
@@ -356,10 +362,17 @@ type Model struct {
 	// stickyTouched keeps a hot reload from undoing that toggle.
 	sticky        bool
 	stickyTouched bool
-	width         int
-	height        int
-	msg           string
-	Version       string
+	// bread is the breadcrumb strip ([editor] breadcrumbs): the file and the
+	// declarations the caret is inside, painted as the first row of a pane.
+	// breadGen stamps the document-symbol request; breadTouched keeps a hot
+	// reload from undoing a runtime toggle.
+	bread        bool
+	breadTouched bool
+	breadGen     int
+	width        int
+	height       int
+	msg          string
+	Version      string
 
 	// imgPending keeps the animation-tick chain single: every message asks for
 	// a tick and without it each of them would start another chain.
@@ -1102,6 +1115,7 @@ func New(paths ...string) Model {
 	}
 	m.cfg = config.Load(m.root)
 	m.sticky = m.cfg.Editor.StickyScroll
+	m.bread = m.cfg.Editor.Breadcrumbs
 	m.keys = ResolveKeys(m.cfg)
 	m.mcpFP = m.mcpFingerprint()
 	// An update check fires once at startup when the user has not disabled it.
@@ -1449,6 +1463,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	mm.requestSyntax()
 	mm.requestDiff()
+	// The breadcrumb row depends on the document symbols; asking here (after
+	// every message, with the cache checked first) keeps a tab switch and a
+	// first frame from waiting on a reply that was never requested.
+	if bc := mm.requestBreadcrumbs(); bc != nil {
+		if cmd == nil {
+			cmd = bc
+		} else {
+			cmd = tea.Batch(cmd, bc)
+		}
+	}
 	// Publish buffer:modified for the tabs whose change counter moved this
 	// frame; the bus subscription routes it into the plugin pump.
 	mm.emitBufferModified()
@@ -1509,6 +1533,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cfg = config.Load(m.root)
 			if !m.stickyTouched {
 				m.sticky = m.cfg.Editor.StickyScroll
+			}
+			if !m.breadTouched {
+				m.bread = m.cfg.Editor.Breadcrumbs
 			}
 			m.keys = ResolveKeys(m.cfg)
 			m.tr = i18n.New(i18n.Resolve(m.cfg.UI.Lang))
@@ -1895,6 +1922,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleRefsMsg(msg)
 	case lspOutlineMsg:
 		m.handleOutlineMsg(msg)
+	case breadcrumbMsg:
+		m.applyBreadcrumbs(msg)
 	case lspDefinitionMsg:
 		if msg.err != nil {
 			m.msg = "goto def: " + msg.err.Error()
@@ -2110,7 +2139,7 @@ func (m *Model) clampPaneOffset(paneIdx int, p *pane, d []dispRow, row int) {
 	// with renderPaneRows or the caret can land on a row nobody draws.
 	visible := m.paneContentHeight(paneIdx)
 	for pass := 0; pass < 3; pass++ {
-		eff := visible - len(m.stickyLines(paneIdx, d, visible))
+		eff := visible - m.breadRows(paneIdx) - len(m.stickyLines(paneIdx, d, visible))
 		if eff < 1 {
 			eff = 1
 		}
@@ -2135,13 +2164,14 @@ func (m *Model) clampPaneOffset(paneIdx int, p *pane, d []dispRow, row int) {
 // what clampScroll does.
 func (m Model) maxScrollOffset(paneIdx int, disp []dispRow) int {
 	h := m.paneContentHeight(paneIdx)
+	bread := m.breadRows(paneIdx)
 	// Reach a fixed point: the candidate offset decides which headers are
 	// pinned, and those rows decide how far the last line may sit from the
 	// bottom. Pin count is capped at two, so this settles in a couple of
 	// passes; the bound is never allowed to decrease, which keeps it monotone.
-	off := max(0, len(disp)-h)
+	off := max(0, len(disp)-(h-bread))
 	for pass := 0; pass < 3; pass++ {
-		visible := h - len(m.stickyLinesAt(paneIdx, disp, h, off))
+		visible := h - bread - len(m.stickyLinesAt(paneIdx, disp, h, off))
 		if visible < 1 {
 			visible = 1
 		}

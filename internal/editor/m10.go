@@ -393,6 +393,7 @@ func localOutlineFor(path, text string) ([]lsp.DocumentSymbol, bool) {
 			Kind:      s.Kind,
 			Line:      s.Line,
 			Col:       s.Col,
+			EndLine:   s.EndLine,
 			Detail:    s.Detail,
 			Selection: s.Line,
 		})

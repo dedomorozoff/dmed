@@ -523,6 +523,26 @@ func (m *Model) clickBuffer(x, y int, btn tea.MouseButton, mod tea.KeyMod) tea.C
 	p := m.curPane()
 	t := &m.tabs[p.tabIdx]
 
+	// The breadcrumb strip is the pane's first row: a click on a segment jumps
+	// to the declaration it names, and the row is claimed before the gutter and
+	// before the buffer mapping. The strip belongs to the pane it is painted
+	// in, so the x is local to that pane (a split's right column starts after
+	// the divider).
+	if m.breadRows(m.activePane) > 0 && editorRow == m.breadcrumbTopRow(m.activePane) {
+		if lx := m.paneLocalX(m.activePane, x); lx >= 0 {
+			m.lastClickValid = false
+			m.treeFocus = false
+			m.agentFocus = false
+			m.gitFocus = false
+			m.gitDiffFocused = false
+			m.chatFocus = false
+			m.termFocus = false
+			m.runFocus = false
+			m.clickBreadcrumb(m.activePane, lx)
+			return nil
+		}
+	}
+
 	// A click in the gutter toggles markers without moving the cursor. One
 	// shared column: left click flips a breakpoint, middle click (the wheel
 	// button) flips a bookmark. The fold chevron (the last cell) flips the
@@ -615,6 +635,13 @@ func (m Model) clickPosToLineCol(paneIdx, editorRow, x int) (int, int, dispRow) 
 	disp := m.dispRows(paneIdx, m.paneContentWidth(paneIdx))
 	if len(disp) == 0 {
 		return 0, 0, dispRow{}
+	}
+	// The breadcrumb strip is the pane's first row and belongs to no buffer
+	// line: subtract it before the pinned headers, or every row below is one
+	// line off and clicking the top line lands on the second.
+	editorRow -= m.breadRows(paneIdx)
+	if editorRow < 0 {
+		return 0, 0, dispRow{ln: -1}
 	}
 	// A click on a pinned header resolves to that header's line: the row is not
 	// a window onto anything else, and clicking it is the natural way to jump
