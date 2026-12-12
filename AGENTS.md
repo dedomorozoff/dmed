@@ -427,7 +427,13 @@ The code is split into focused internal packages:
   with a shell line. GDB answers `launch` only after `configurationDone`, which
   is why the DAP client has `LaunchNoWait` and this path uses it — the serial
   launch → breakpoints → configurationDone order deadlocked there), `dap_panel.go`
-  (threads/stack/variables/console panel rendering).
+  (threads/stack/variables/console panel rendering), `debug_prompt.go` (`Ctrl+Alt+A`,
+  "Debug: Ask AI about current state": one pure `dbgPromptContext` value — the stop,
+  the frames with the selected one first, the variable rows the panel is showing,
+  a source window with the stop line marked — rendered by `text()` and sent through
+  `chatSend`, so the answer is an ordinary turn and any fix still lands as a
+  reviewed diff. Nothing is fetched on the key press: a chord must not wait on an
+  adapter, and what is on screen is what the human is asking about).
 - `internal/run/` — TUI-free project tasks: `Detect` reads the markers
   (`go.mod`, `Cargo.toml`, `package.json`, `Makefile`, `pyproject.toml`) into a
   name → command list for the picker; `Start` runs a command through the shell

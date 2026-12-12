@@ -210,6 +210,7 @@ const (
 	// debug
 	actDebugBreakpoint keyAct = "debug.breakpoint"
 	actDebugPanel      keyAct = "debug.panel"
+	actDebugAskAI      keyAct = "debug.ask-ai"
 	actDebugRun        keyAct = "debug.run"
 	actDebugStepIn     keyAct = "debug.step-in"
 	actDebugStepOut    keyAct = "debug.step-out"
@@ -596,6 +597,9 @@ var globalBindings = map[string]bindingDef{
 	}, 0},
 	"ctrl+alt+d": {actDebugPanel, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.toggleDebugPanel(), true
+	}, 0},
+	"ctrl+alt+a": {actDebugAskAI, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		return m.askAIAboutStop(), true
 	}, 0},
 }
 

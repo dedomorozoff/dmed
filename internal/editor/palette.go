@@ -140,7 +140,7 @@ func (m *Model) getPaletteCommands() []commandItem {
 			return nil
 		}},
 		{id: "ai_chat", title: "cmd.ai_chat_t", desc: "cmd.ai_chat_d", action: func(m *Model) tea.Cmd { m.toggleChat(); return nil }},
-		{id: "ai_inline", title: "cmd.ai_inline_t", desc: "cmd.ai_inline_d", action: func(m *Model) tea.Cmd { m.startInlineRequest(); return nil }},
+		{id: "debug_ask_ai", title: "cmd.debug_ask_ai_t", desc: "cmd.debug_ask_ai_d", action: func(m *Model) tea.Cmd { return m.askAIAboutStop() }},		{id: "ai_inline", title: "cmd.ai_inline_t", desc: "cmd.ai_inline_d", action: func(m *Model) tea.Cmd { m.startInlineRequest(); return nil }},
 		{id: "ai_settings", title: "cmd.ai_settings_t", desc: "cmd.ai_settings_d", action: func(m *Model) tea.Cmd { return m.startAISettings() }},
 		{id: "model_pick", title: "cmd.model_pick_t", desc: "cmd.model_pick_d", action: func(m *Model) tea.Cmd { return m.openModelPick() }},
 		{id: "ai_mode", title: "cmd.ai_mode_t", desc: "cmd.ai_mode_d", action: func(m *Model) tea.Cmd { m.toggleMode(); return nil }},

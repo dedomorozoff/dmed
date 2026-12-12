@@ -70,9 +70,14 @@ func goldenScreen(t *testing.T, base, name, got string) {
 	if err != nil {
 		t.Fatalf("read golden %s (run with -update to create it): %v", path, err)
 	}
-	if got != strings.TrimRight(string(want), "\n") {
+	// Git's autocrlf hands a Windows checkout CRLF, while the file is committed
+	// with LF. Comparing bytes would fail every screen on a Windows box for a
+	// reason that has nothing to do with the editor, so the checkout is
+	// normalized before it is compared.
+	wantText := strings.TrimRight(strings.ReplaceAll(string(want), "\r\n", "\n"), "\n")
+	if got != wantText {
 		os.WriteFile(filepath.Join(os.TempDir(), "dmed-screen-"+name+".got"), []byte(got), 0o644)
-		t.Errorf("screen %s differs from the golden.\n--- got ---\n%s\n--- want ---\n%s", name, got, strings.TrimRight(string(want), "\n"))
+		t.Errorf("screen %s differs from the golden.\n--- got ---\n%s\n--- want ---\n%s", name, got, wantText)
 	}
 }
 

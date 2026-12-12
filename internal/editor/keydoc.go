@@ -61,6 +61,7 @@ var helpSpecs = []helpSpec{
 	{acts: []keyAct{actViewGit}, desc: "help.git_panel"},
 	{acts: []keyAct{actDebugPanel}, desc: "help.debug"},
 	{keys: "F4 / F5 / F6 / F7 / S+F5 / S+F7", desc: "help.debug_keys"},
+	{acts: []keyAct{actDebugAskAI}, desc: "help.debug_ask_ai"},
 	{keys: "↑↓/PgUp/PgDn/Home/End, +/-", desc: "help.debug_panel"},
 	{keys: "F12 / Ctrl+Click", desc: "help.goto_def"},
 	{keys: "D (in Git panel)", desc: "help.git_diff"},

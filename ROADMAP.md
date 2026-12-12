@@ -1278,11 +1278,20 @@ point of writing them down is not to plan the same work twice.
 
 ### Phase 2 — AI + runtime integration
 
-- [ ] **`Debug: Ask AI about current state`.** Bundle the stopped frame, the
+- [x] **`Debug: Ask AI about current state`.** Bundle the stopped frame, the
       locals from the DAP session and the surrounding source into the prompt, and
       let the answer come back as a normal, reviewed change. This is the one
       feature no standalone agent can copy: it needs the debugger in the same
       process as the buffers.
+      Done 2026-12-12: `Ctrl+Alt+A` (palette "Debug: Ask AI About Current State")
+      composes one prompt in `internal/editor/debug_prompt.go` — stop
+      `path:line in function (reason)`, up to six stack frames with the selected
+      one first, the scope tree the panel is showing (capped at 30 rows), and
+      twelve lines of source either side with the stop line marked, read from the
+      open buffer before the disk. The text goes out through `chatSend`, so the
+      answer is an ordinary turn and any fix still lands as a reviewed diff. The
+      prompt builder is a plain value with its own tests: what a model reads is
+      the feature, and it should be assertable without an adapter running.
 - [ ] **Self-healing loop.** Feed LSP diagnostics and the last run's exit code
       back as a verification step before a diff is presented, so the agent can
       correct its own compile error instead of handing it to the human.
