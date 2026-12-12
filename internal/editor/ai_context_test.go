@@ -226,6 +226,10 @@ func chatEditHarness(t *testing.T, dir string) Model {
 	m.tabs = []tab{{buf: buffer.New()}}
 	m.initPanes()
 	m.ai = &fakeProvider{}
+	// These tests are about review and apply; the pre-review compile check has
+	// its own file (chat_verify_test.go) and would otherwise turn every edit
+	// into an asynchronous step this harness never pumps.
+	m.cfg.AI.SelfCheck = false
 	return m
 }
 

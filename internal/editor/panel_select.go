@@ -51,7 +51,7 @@ func chatRowPlain(r chatRow) string {
 // copying; label and filler rows are skipped by the copy.
 func chatRowContent(kind string) bool {
 	switch kind {
-	case "user", "ai", "ai-code", "ai-head", "ai-quote", "tool", "todo", "todo-done", "notice", "err":
+	case "user", "ai", "ai-code", "ai-head", "ai-quote", "tool", "todo", "todo-done", "notice", "err", "check":
 		return true
 	}
 	return false

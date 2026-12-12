@@ -1901,6 +1901,10 @@ func (m Model) chatPanel(h int) []string {
 				st = chatTodoDoneStyle
 			case "notice":
 				st = chatNoticeStyle
+			case "check-label":
+				st = chatToolLabelStyle
+			case "check":
+				st = chatNoticeStyle
 			case "err":
 				st = gitDelStyle
 			default:

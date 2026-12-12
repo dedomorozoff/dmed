@@ -348,9 +348,9 @@ Pollinations' anonymous tier is rate-limited to roughly one request per
 ## After this plan
 
 Items 1–6 are shipped; what remains of the AI tool surface is planned in
-[`ROADMAP.md`](../ROADMAP.md#post-m15-strategy-proposed-2026-12-07), Phase 2:
-feeding the stopped DAP frame into a prompt (`Debug: Ask AI about current
-state`), letting a diff be verified against LSP diagnostics and the last run's
-exit code before it is shown to the human, and `dmed --exec` so an agent can
-drive the editor and check its own work on the screen rather than in a
-provider's JSON.
+[`ROADMAP.md`](../ROADMAP.md#post-m15-strategy-proposed-2026-12-07), Phase 2.
+Since this plan closed, that phase shipped the stopped-DAP prompt
+(`Debug: Ask AI about current state`, 2026-12-12), the compile half of the
+pre-review verification (`internal/verify`, `go vet -overlay`, 2026-12-12) and
+`dmed --exec` (2026-12-07). The run half of verification and `dmed --listen`
+are still open there.

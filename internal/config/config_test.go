@@ -518,6 +518,22 @@ func TestToolListsDefaultToEverything(t *testing.T) {
 	}
 }
 
+// TestSelfCheckDefaultsOnAndLoads pins the verification default: a proposal is
+// compiled before review unless the user turns the check off.
+func TestSelfCheckDefaultsOnAndLoads(t *testing.T) {
+	if !Defaults().AI.SelfCheck {
+		t.Fatal("self_check must default to true: the review gate is only as good as what reaches it")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	if err := os.WriteFile(path, []byte("[ai]\nself_check = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := Load(dir); cfg.AI.SelfCheck {
+		t.Error("self_check = false must switch the compile check off")
+	}
+}
+
 // TestLoadAIMCPServers pins the open-ended [ai] mcp.<name> = command line,
 // the removal-by-empty-value shape copied from [lsp] lang.<id>, and mcp_ask.
 func TestLoadAIMCPServers(t *testing.T) {

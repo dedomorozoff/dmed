@@ -1292,9 +1292,27 @@ point of writing them down is not to plan the same work twice.
       answer is an ordinary turn and any fix still lands as a reviewed diff. The
       prompt builder is a plain value with its own tests: what a model reads is
       the feature, and it should be assertable without an adapter running.
-- [ ] **Self-healing loop.** Feed LSP diagnostics and the last run's exit code
-      back as a verification step before a diff is presented, so the agent can
-      correct its own compile error instead of handing it to the human.
+- [x] **Self-healing loop, compile before review.** Done 2026-12-12:
+      `internal/verify` parses every proposed Go file and type-checks the
+      packages it touches through `go vet -overlay` — the toolchain reads the
+      proposal as the package's source while the working tree stays untouched,
+      so verification is never a second write path. The chat runs it before
+      `startChatReview`; a compile error becomes a `check` message (a `system`
+      message on the wire) and earns the model one correction round. After
+      that the diff still opens, with the first error on the status row and the
+      full report in the transcript, because a check that cannot fix is a
+      warning and not a refusal to show the change. `[ai] self_check = false`
+      turns it off, and a non-Go proposal takes the old path — there is nothing
+      this checker can honestly answer for it. The LSP diagnostics of an open
+      file and the last run's exit code are **not** part of this step: both
+      describe the bytes already on disk, and a proposal that is not on disk
+      yet needs the overlay.
+- [ ] **Self-healing loop, the run half.** Run the last failed `[run]` task
+      against the proposal before review. A `[run]` command is the user's own
+      shell line, so it cannot take an overlay as it stands: this needs either
+      a declared checker command that can (a Go build/test task) or a throwaway
+      worktree, and neither is free. Until then the human runs the task after
+      applying, as today.
 - [x] **MCP client.** `internal/mcp` speaks stdio JSON-RPC (newline framing),
       `[ai] mcp.<name>` attaches servers, calls park for a human y/n, plan mode
       drops `mcp_` names. Missing: the SSE transport.

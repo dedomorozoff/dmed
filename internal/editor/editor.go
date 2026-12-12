@@ -35,6 +35,7 @@ import (
 	"dmed/internal/todo"
 	"dmed/internal/update"
 	"dmed/internal/vcs"
+	"dmed/internal/verify"
 	"dmed/internal/watcher"
 	"dmed/internal/websearch"
 )
@@ -807,6 +808,16 @@ type Model struct {
 	chatPendingResults   []ai.Message
 	chatPendingChanges   []agent.Change
 	chatEditTracks       []chatEditTrack
+
+	// Self-check before review: a proposal is compiled through the Go
+	// toolchain's overlay (never on disk), and a compile error earns the model
+	// one correction round instead of reaching the human. chatSelfChecks is
+	// how many corrections this turn has already used; chatVerifyBusy owns the
+	// chat while the check runs, and verifyProposal is the test seam.
+	chatSelfChecks   int
+	chatVerifyBusy   bool
+	chatVerifyCancel context.CancelFunc
+	verifyProposal   func(ctx context.Context, root string, changes []verify.Change) verify.Report
 
 	// Token accounting for the session: chatTurnUsage adds up the reports of
 	// the turn in progress (tool rounds included), chatSessionUsage is the
@@ -1708,6 +1719,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case projReplMsg:
 		m.handleProjReplMessage(msg)
 		return m, waitForProjRepl(m.projReplCh)
+	case chatVerifyMsg:
+		return m, m.applyChatVerify(msg)
 	case ChatOutputMsg:
 		if msg.Gen != m.chatGen {
 			return m, nil // stale event from a cancelled/cleared conversation
@@ -1736,10 +1749,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if len(msg.Tools) > 0 {
 				// The model invoked tools; execute them, review any edits, and
-				// continue the conversation.
+				// continue the conversation. The status is set before the call,
+				// so a self-check it starts can say what it is doing.
+				m.msg = "tool: " + msg.Tools[0].Name
 				cmd := m.handleChatToolsDone(m.chatReply, msg.Tools)
 				m.chatReply = ""
-				m.msg = "tool: " + msg.Tools[0].Name
 				m.rebuildChatRows()
 				return m, cmd
 			}

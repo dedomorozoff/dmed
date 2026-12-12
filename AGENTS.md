@@ -636,6 +636,17 @@ The code is split into focused internal packages:
   its gated RUN tool and cannot start a task.
 - `internal/ask/` — questions the model asks the user: `Queue.Next` pushes,
   `Answer`/`Cancel` resolve by id, so a round that asks twice keeps both.
+- `internal/verify/` — the pre-review compile check, TUI-free: every proposed
+  Go file is parsed with `go/parser`, and the packages they belong to are
+  type-checked by `go vet -overlay`. The overlay is the point: the toolchain
+  reads the proposal as the package's source while every byte on disk stays
+  what it was, so verification never becomes a second write path. Diagnostics
+  are mapped from the overlay's backing files back to the proposed paths, then
+  sorted, deduped and capped. `GOPROXY=off` keeps an automatic step off the
+  network; a project with no module or a missing `go` gets a `Note`, not a
+  failed review. Only Go is covered today — a Markdown or Python proposal
+  passes through to review untouched, which is why the editor gates the check
+  on a `.go` file instead of pretending to verify everything.
 - `internal/mcp/` — the MCP client (external tool servers): JSON-RPC 2.0 over an
   attached process's stdin/stdout, **newline framing** (the stdio transport is
   not Content-Length; do not "fix" it toward the DAP/LSP shape), the
@@ -732,6 +743,18 @@ Conventions:
   `undoLastAgentApply` looks for, and a bulk rename is ordinary working-tree
   work. Its bytes stay exact: no save policy, since appending a newline to 200
   files is a change nobody reviewed.
+- A proposed Go series from the chat tool loop is compiled **before** the diff
+  review (`internal/verify`, `[ai] self_check`): parse every file, then `go vet
+  -overlay` the packages it touches, so a compile error goes back to the model
+  for one correction instead of to the human. The overlay is not a shortcut to be replaced by a temporary
+  write: verification must never touch the working tree, or the bytes the
+  review shows and the bytes the compiler saw stop being the same bytes. The
+  report joins the transcript as the editor-only `check` role, which
+  `chatRequestMessages` maps to `system` on the wire (a provider never sees a
+  role it does not know). After the one correction the diff still opens, with
+  the first error on the status row and the full report in the transcript: a
+  check that cannot fix is a warning, never a refusal to show the human the
+  change.
 - Chat tools return one `ToolResult` (text + optional `Change` + optional
   `Park`). Anything that needs a human decision *parks* the loop instead of
   writing a marker into the transcript: the result carries a readable

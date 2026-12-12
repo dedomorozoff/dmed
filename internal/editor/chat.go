@@ -630,6 +630,7 @@ func (m *Model) chatSend(text string) tea.Cmd {
 	m.chatBusy = true
 	m.chatScroll = 0
 	m.chatToolRound = 0
+	m.chatSelfChecks = 0
 	m.rebuildChatRows()
 
 	return m.startChatTurn()
@@ -656,6 +657,7 @@ func (m *Model) chatRetry() tea.Cmd {
 	m.chatBusy = true
 	m.chatScroll = 0
 	m.chatToolRound = 0
+	m.chatSelfChecks = 0
 	m.rebuildChatRows()
 	return m.startChatTurn()
 }
@@ -673,6 +675,10 @@ func (m *Model) chatStop() tea.Cmd {
 	if m.chatCancel != nil {
 		m.chatCancel()
 		m.chatCancel = nil
+	}
+	if m.chatVerifyBusy {
+		m.cancelChatVerify()
+		m.discardChatPending()
 	}
 	m.chatBusy = false
 	m.chatCh = nil
@@ -697,6 +703,7 @@ func (m *Model) chatStop() tea.Cmd {
 // native tool definitions. When the stream finishes, tool calls (if any) are
 // delivered together with the Done marker on the channel.
 func (m *Model) startChatTurn() tea.Cmd {
+	m.cancelChatVerify()
 	if m.ai == nil {
 		// The settings wizard nils the cached provider whenever the [ai]
 		// config changes; the next turn must rebuild it here, or the stream
@@ -787,6 +794,14 @@ func (m *Model) chatRequestMessages() []ai.Message {
 	}
 	msgs := make([]ai.Message, 0, len(m.chatMsgs)+1)
 	trimmed := m.trimChatHistory()
+	for i := range trimmed {
+		if trimmed[i].Role == chatRoleCheck {
+			// A provider knows "system"; the editor's own check role never
+			// leaves the binary. The model reads the compiler's answer as an
+			// instruction, which is what it is.
+			trimmed[i].Role = "system"
+		}
+	}
 	msgs = append(msgs, ai.Message{Role: "system", Content: b.String()})
 	msgs = append(msgs, trimmed...)
 	return msgs
@@ -928,6 +943,9 @@ func (m *Model) handleChatToolsDone(content string, tools []ai.ToolCall) tea.Cmd
 		return nil
 	}
 	if len(pending) > 0 {
+		if cmd, ok := m.startChatSelfCheck(); ok {
+			return cmd
+		}
 		m.startChatReview()
 		return nil
 	}
@@ -1112,17 +1130,41 @@ func (m *Model) handleChatParkKey(s string, msg tea.KeyPressMsg) tea.Cmd {
 // finalizeChatTools commits the pending assistant + tool-result messages into
 // the conversation and starts the next turn, capping the tool loop depth.
 func (m *Model) finalizeChatTools() tea.Cmd {
+	m.commitChatPending()
+	return m.nextChatToolTurn()
+}
+
+// commitChatPending folds the pending assistant and tool results into the
+// transcript. The proposal is cleared with them: review starts before this
+// runs, and a rejected or applied series has no business outliving it.
+func (m *Model) commitChatPending(extra ...ai.Message) {
 	m.chatMsgs = append(m.chatMsgs, m.chatPendingAssistant)
 	m.chatMsgs = append(m.chatMsgs, m.chatPendingResults...)
+	m.chatMsgs = append(m.chatMsgs, extra...)
 	m.chatPendingAssistant = ai.Message{}
 	m.chatPendingResults = nil
 	m.chatPendingChanges = nil
 	m.chatEditTracks = nil
 	m.clearChatParks()
-	m.chatToolRound++
 	m.saveChatThread()
 	m.rebuildChatRows()
+}
 
+// discardChatPending drops a tool round that is no longer going anywhere: the
+// user stopped it, or the turn was superseded before review opened.
+func (m *Model) discardChatPending() {
+	m.chatPendingAssistant = ai.Message{}
+	m.chatPendingResults = nil
+	m.chatPendingChanges = nil
+	m.chatEditTracks = nil
+	m.clearChatParks()
+}
+
+// nextChatToolTurn increments the round counter, stops a loop that ran out of
+// rounds, and starts the next turn. The self-check's correction round goes
+// through the same door as an ordinary tool round.
+func (m *Model) nextChatToolTurn() tea.Cmd {
+	m.chatToolRound++
 	if m.chatToolRound > m.chatToolCap() {
 		// The loop ran out of rounds: that is a failed turn, so it goes into
 		// the transcript where the user can see which round stopped, instead
@@ -1331,6 +1373,7 @@ func (m *Model) cancelChat() {
 		m.chatCancel()
 		m.chatCancel = nil
 	}
+	m.cancelChatVerify()
 }
 
 // ---- rendering ----
@@ -1391,6 +1434,12 @@ func (m *Model) rebuildChatRows() {
 		case chatRoleError:
 			for _, l := range wrapRunes("[error] "+msg.Content, inner) {
 				add("err", l)
+			}
+			add("hint", "")
+		case chatRoleCheck:
+			add("check-label", " self-check ")
+			for _, l := range wrapRunes(msg.Content, inner-1) {
+				add("check", " "+l)
 			}
 			add("hint", "")
 		case "tool":

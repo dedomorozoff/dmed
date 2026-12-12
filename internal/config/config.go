@@ -247,6 +247,13 @@ type AIConfig struct {
 	// costs the model nothing; off puts the request back behind Enter and
 	// the manual chord.
 	GhostAuto bool
+	// SelfCheck verifies a proposed change before its diff is shown: the Go
+	// files are parsed, and the packages they belong to are type-checked by
+	// `go vet -overlay`, which substitutes the proposal for the files on disk
+	// without writing one byte. A compile error goes back to the model for
+	// one correction instead of to the human. It is on by default; a project
+	// with no Go module simply has nothing to compile.
+	SelfCheck bool
 	// Mode_ is the agent mode ("plan" | "act"). The trailing underscore avoids
 	// colliding with the Mode() accessor.
 	Mode_ string
@@ -453,6 +460,8 @@ func Defaults() Config {
 			MCPAsk: true,
 			// Ghost completes on a pause, not only after Enter.
 			GhostAuto: true,
+			// A proposal is compiled before the human is asked to review it.
+			SelfCheck: true,
 			Mode_:     string(ModeAct),
 			SystemPrompt: "You are a helpful coding assistant inside the dmed editor. " +
 				"Answer concisely, in the language the user writes in. You have tools: EDIT creates " +
@@ -738,6 +747,9 @@ func loadFile(path string, cfg *Config) {
 		}
 		if v, ok := s["ghost_auto"]; ok {
 			cfg.AI.GhostAuto = parseBool(v)
+		}
+		if v, ok := s["self_check"]; ok {
+			cfg.AI.SelfCheck = parseBool(v)
 		}
 		// mcp.<name> = command [args...] attaches an external MCP tool
 		// server over stdio; an empty value removes one the other config
