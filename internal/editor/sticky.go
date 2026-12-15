@@ -42,7 +42,10 @@ func (m Model) stickyLinesAt(paneIdx int, disp []dispRow, h, offsetY int) []int 
 		return nil
 	}
 	t := &m.tabs[p.tabIdx]
-	if t.img != nil {
+	// Neither a picture nor a Markdown preview is laid out in display rows, so
+	// a header pinned "above the viewport" would name a scope the reader is
+	// not looking at and sit on a row the renderer already painted.
+	if t.img != nil || t.md != nil {
 		return nil
 	}
 	tabW := m.tabStop(t)

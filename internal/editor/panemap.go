@@ -320,6 +320,19 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "image.bottom", chords: []string{"end", "G"}},
 		{act: "image.paste", chords: []string{"ctrl+v"}},
 	},
+	// markdown preview
+	"markdown": {
+		{act: "markdown.toggle", chords: []string{"esc"}, flags: protected},
+		{act: "markdown.prev-tab", chords: []string{"alt+left"}},
+		{act: "markdown.next-tab", chords: []string{"alt+right"}},
+		{act: "markdown.save", chords: []string{"ctrl+s"}},
+		{act: "markdown.up", chords: []string{"up", "k"}},
+		{act: "markdown.down", chords: []string{"down", "j"}},
+		{act: "markdown.page-up", chords: []string{"pgup"}},
+		{act: "markdown.page-down", chords: []string{"pgdown"}},
+		{act: "markdown.top", chords: []string{"home", "g"}},
+		{act: "markdown.bottom", chords: []string{"end", "G"}},
+	},
 	// sqlite
 	"sqlite": {
 		{act: "sqlite.close", chords: []string{"esc", "q"}, flags: protected},

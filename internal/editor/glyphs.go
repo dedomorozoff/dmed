@@ -46,6 +46,9 @@ type glyphSet struct {
 	iconSplitV string // ◫ / V    tab-bar vertical-split toggle
 	iconSplitH string // ▤ / H    tab-bar horizontal-split toggle
 	mask       string // • / *     obscured secret (API key fields)
+	bullet     string // • / -     Markdown list bullet
+	bulletAlt  string // ◦ / -     nested Markdown list bullet
+	tableJoin  string // ┼ / +     table header rule joint
 	btnNew     string // ✚ / NEW   chat: new-thread button
 	btnCopy    string // ⎘ / COPY  chat: copy-reply button
 	btnClear   string // ⌫ / CLEAR chat: clear-history button
@@ -84,6 +87,9 @@ var unicodeGlyphs = glyphSet{
 	iconSplitV: "◫",
 	iconSplitH: "▤",
 	mask:       "•",
+	bullet:     "•",
+	bulletAlt:  "◦",
+	tableJoin:  "┼",
 	btnNew:     "✚",
 	btnCopy:    "⎘",
 	btnClear:   "⌫",
@@ -122,6 +128,9 @@ var asciiGlyphs = glyphSet{
 	iconSplitV: "V",
 	iconSplitH: "H",
 	mask:       "*",
+	bullet:     "-",
+	bulletAlt:  "-",
+	tableJoin:  "+",
 	btnNew:     "NEW",
 	btnCopy:    "COPY",
 	btnClear:   "CLEAR",

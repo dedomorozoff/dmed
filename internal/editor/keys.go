@@ -359,6 +359,7 @@ const (
 	actViewTree     keyAct = "view.tree"
 	actViewWordWrap keyAct = "view.word-wrap"
 	actViewSticky   keyAct = "view.sticky"
+	actViewMarkdown keyAct = "view.markdown"
 )
 
 // globalBindings answer regardless of which pane or overlay has focus: the
@@ -651,6 +652,10 @@ var editorBindings = map[string]bindingDef{
 	}, 0},
 	"alt+v": {actViewSticky, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.toggleSticky()
+		return nil, true
+	}, 0},
+	"ctrl+alt+m": {actViewMarkdown, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.toggleMarkdownPreview()
 		return nil, true
 	}, 0},
 	"alt+b": {actGitBlame, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -1415,6 +1420,13 @@ func (m *Model) handleTailBindings(s string, msg tea.KeyPressMsg) (tea.Cmd, bool
 	// scrolling, hunk jumps) and drops the rest.
 	if t := m.cur(); t != nil && t.img != nil {
 		return m.handleImageKey(s), true
+	}
+	// A Markdown preview owns its keys for the same reason, with one difference:
+	// the buffer behind it is real text, so a key that slipped through would
+	// edit a document the reader is not looking at. handleMarkdownKey answers the
+	// workspace keys, Esc for the source, and says why it drops the rest.
+	if t := m.cur(); t != nil && t.md != nil {
+		return m.handleMarkdownKey(s), true
 	}
 	return nil, false
 }

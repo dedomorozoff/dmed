@@ -225,6 +225,31 @@ Delete line / duplicate line
 Toggle comment
 .It Sy Alt+Z
 Toggle word wrap
+.It Sy Ctrl+Alt+M
+Render the file as Markdown instead of showing its source: headings, lists,
+fenced code, quotes, tables and links (palette:
+.Dq View: Markdown Preview ) .
+The preview is the same tab over the same buffer, so a dirty file previews what
+the next save writes;
+.Sy Esc
+returns to the source, the wheel and
+.Sy j
+/
+.Sy k
+/
+.Sy g
+/
+.Sy G
+scroll the rendered page, and every key that would edit is dropped with a note
+that the preview is read-only. Only a
+.Sy .md
+/
+.Sy .markdown
+/
+.Sy .mdown
+/
+.Sy .mkd
+tab opens one.
 .It Sy Alt+B
 Toggle inline git blame (who changed each line and when)
 .It Sy Alt+Up / Alt+Down

@@ -81,7 +81,7 @@ var chaosCommands = map[string]bool{
 	"new_file": true, "new_folder": true, "finder": true, "search": true,
 	"proj_search": true, "proj_replace": true, "goto_line": true,
 	"word_wrap": true, "sticky": true, "breadcrumbs": true, "problems": true,
-	"undo": true, "redo": true, "uppercase": true, "lowercase": true,
+	"markdown_preview": true, "undo": true, "redo": true, "uppercase": true, "lowercase": true,
 	"sort_lines": true, "trim_lines": true, "align_indent": true,
 	"number_lines": true, "duplicate_line": true, "delete_line": true,
 	"move_line_up": true, "move_line_down": true, "toggle_comment": true,

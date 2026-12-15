@@ -53,6 +53,7 @@ func (m *Model) getPaletteCommands() []commandItem {
 		{id: "word_wrap", title: "cmd.word_wrap_t", desc: "cmd.word_wrap_d", action: func(m *Model) tea.Cmd { m.toggleWordWrap(); return nil }},
 		{id: "sticky", title: "cmd.sticky_t", desc: "cmd.sticky_d", action: func(m *Model) tea.Cmd { m.toggleSticky(); return nil }},
 		{id: "breadcrumbs", title: "cmd.breadcrumbs_t", desc: "cmd.breadcrumbs_d", action: func(m *Model) tea.Cmd { return m.toggleBreadcrumbs() }},
+		{id: "markdown_preview", title: "cmd.md_preview_t", desc: "cmd.md_preview_d", action: func(m *Model) tea.Cmd { m.toggleMarkdownPreview(); return nil }},
 		{id: "run_task", title: "cmd.run_t", desc: "cmd.run_d", action: func(m *Model) tea.Cmd { m.openRunPalette(); return nil }},
 		{id: "run_stop", title: "cmd.run_stop_t", desc: "cmd.run_stop_d", action: func(m *Model) tea.Cmd { m.stopRun(); return nil }},
 		{id: "run_close", title: "cmd.run_close_t", desc: "cmd.run_close_d", action: func(m *Model) tea.Cmd { m.closeRun(); return nil }},

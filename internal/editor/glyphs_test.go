@@ -45,6 +45,9 @@ func TestGlyphSetsSingleWidth(t *testing.T) {
 			"iconSplitV": g.iconSplitV,
 			"iconSplitH": g.iconSplitH,
 			"mask":       g.mask,
+			"bullet":     g.bullet,
+			"bulletAlt":  g.bulletAlt,
+			"tableJoin":  g.tableJoin,
 		} {
 			w := lipgloss.Width(glyph)
 			if w != 1 {

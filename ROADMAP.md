@@ -1362,13 +1362,23 @@ point of writing them down is not to plan the same work twice.
       one file over; what differs is the question — a dump is read as *data*
       (columns, paging, sort), a log as a *stream* (follow, filters, the ring),
       and the two must not grow two readers.
-- [ ] **Markdown preview** — a tab that renders the file instead of showing its
+- [x] **Markdown preview** — a tab that renders the file instead of showing its
       bytes: headings, lists, fenced code (painted by the highlighter already in
       the binary), tables, quotes, links. The README's promise is a bare server
       with no browser on it, and a README is the first file anyone opens there.
       Rendered from the buffer, so a dirty file previews what is about to be
       saved, and a hand-rolled subset of CommonMark — a full engine is a
-      dependency the binary does not need to carry.
+      dependency the binary does not need to carry. Done 2026-12-10:
+      `Ctrl+Alt+M` (palette **View: Markdown Preview**) renders the tab in place
+      — the same tab, the buffer untouched, `Esc` back to the source — with
+      ATX headings, bullet/ordered/task lists under a hanging indent, fenced
+      code painted by `syntax.HighlightFence` (the fence's own language name
+      picks the lexer), block quotes with a bar, tables sized to their contents
+      and truncated rather than allowed past the edge, rules, and inline
+      code/emphasis/links/images. The rows are cached per tab on the buffer's
+      change counter, the preview keeps its own scroll offset, and every key
+      that would edit is dropped with "the preview is read-only" — a click and
+      a paste included, because a preview paints text that looks editable.
 - [ ] **Listening ports & processes** (pure-Go `/proc` on Linux) as a palette
       command, so `launch_request = attach` has a PID to point at.
 

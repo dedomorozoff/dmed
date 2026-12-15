@@ -322,7 +322,25 @@ The code is split into focused internal packages:
   strip + paged row grid, immediate cell edits through `internal/sqlitedb`),
   `imageview.go` (picture tabs: ASCII/half-block render via
   `internal/imgprev`, empty buffer + decoded frames, read-only key
-  handling, scroll, GIF tick chain), `plugins.go`, `plugin_store.go`,
+  handling, scroll, GIF tick chain), `mdpreview.go` (the Markdown preview: a
+  *display mode* of the tab, `t.md != nil`, not a second document — the buffer
+  behind it is the real file, so a dirty README previews what the next save
+  writes, `Ctrl+S` still writes it and nothing here can lose an edit. The
+  renderer is a hand-rolled CommonMark subset over the same inline parser the
+  chat transcript uses (`parseInlineMD` takes the style set, so one parser
+  paints a message and a document), and fenced code goes through
+  `syntax.HighlightFence` so the fence's own language name picks the lexer. Rows
+  are cached on the tab keyed by the **buffer pointer plus its change counter**
+  and the width — asking a 200 KB document for its text every frame allocates it
+  every frame, and a replaced pointer is exactly what an external reload looks
+  like. The preview keeps its own scroll offset (`mdView.off`) instead of the
+  pane's `offsetY`, because one source line is several rendered rows; and it
+  excludes itself from the breadcrumb strip and the sticky headers the way a
+  picture does, since both are rows about a caret that is not on screen. Every
+  key that would edit is answered here — as is a paste (`tea.PasteMsg`) and a
+  click (`clickBuffer`) — because a preview paints text that looks editable; a
+  `path:line` jump drops the preview instead, in `openLocation`), `plugins.go`,
+  `plugin_store.go`,
   `lsp.go` (server lifecycle: lazy spawn, the generation-stamped death report —
   a crash is announced with the server's own first stderr line and the respawn
   line after it carries the exit status, while a `Close` the editor asked for

@@ -81,6 +81,7 @@ var helpSpecs = []helpSpec{
 	{acts: []keyAct{actViewAgent}, desc: "help.agent"},
 	{acts: []keyAct{actViewTree}, desc: "help.tree"},
 	{keys: "↑↓/Enter/←→ in tree", desc: "help.tree_nav"},
+	{acts: []keyAct{actViewMarkdown}, desc: "help.markdown"},
 	{acts: []keyAct{actTabPrev, actTabNext}, desc: "help.tab_switch"},
 	{acts: []keyAct{actTabJump}, desc: "help.tab_jump"},
 	{acts: []keyAct{actTabMru}, desc: "help.tab_mru"},

@@ -154,8 +154,14 @@ func breadChain(spans []symSpan, line int) []symSpan {
 }
 
 // breadRows is how many rows the breadcrumb strip takes from a pane's text
-// area: one, unless it is switched off, the pane is a picture, or the buffer is
-// an empty untitled one (a strip naming nothing is noise above a blank page).
+// area: one, unless it is switched off, the pane is a picture, the pane is a
+// Markdown preview, or the buffer is an empty untitled one (a strip naming
+// nothing is noise above a blank page).
+//
+// A preview is excluded for the same reason a picture is: the strip is a chain
+// of declarations the *caret* is inside, and a preview has no caret on screen.
+// Its segments would also be click targets that jumped a reader to a line they
+// cannot see, and the row itself would be one the preview never painted.
 func (m Model) breadRows(paneIdx int) int {
 	if !m.bread || paneIdx < 0 || paneIdx >= len(m.panes) {
 		return 0
@@ -165,7 +171,7 @@ func (m Model) breadRows(paneIdx int) int {
 		return 0
 	}
 	t := &m.tabs[idx]
-	if t.img != nil {
+	if t.img != nil || t.md != nil {
 		return 0
 	}
 	// An untitled buffer has no file to name: the strip would be the word

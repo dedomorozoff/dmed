@@ -609,6 +609,12 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 	if t.img != nil {
 		return m.imageRows(t, h, totalW)
 	}
+	// A Markdown preview replaces the rows the same way, but the buffer behind
+	// it is the real document: the rows are rendered from it on demand and the
+	// pane shows them instead of the source lines.
+	if t.md != nil {
+		return m.mdPreviewRows(t, h, totalW)
+	}
 	gw := m.gutterWidthForTab(t)
 	contentW := totalW - gw
 	if contentW < 0 {
@@ -3338,7 +3344,14 @@ func (m Model) statusBar() string {
 	}
 	right := ""
 	if !perPane {
-		right = m.t("status.lncol", t.buf.CurLine()+1, t.buf.Col()+1)
+		if t.md != nil {
+			// A preview draws no caret: the source's line and column are still
+			// there, but nothing on screen shows them, so the row says what the
+			// pane is showing instead of a position nobody can check.
+			right = m.t("status.md_preview")
+		} else {
+			right = m.t("status.lncol", t.buf.CurLine()+1, t.buf.Col()+1)
+		}
 	}
 	fileInfo := ""
 	langTag := ""
@@ -3353,6 +3366,14 @@ func (m Model) statusBar() string {
 	hint := ""
 	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
 		hint = m.t("")
+		// A Markdown tab shown as source carries its own affordance: the file is
+		// prose displayed as bytes, and the chord that renders it belongs beside
+		// the file format the reader already looks at. Without it the preview is
+		// a command nobody discovers from the file itself — which is the one
+		// problem a view mode has that an editing command does not.
+		if t.md == nil && looksLikeMarkdown(t.path) {
+			hint = m.t("status.md_hint")
+		}
 		if m.layout != splitNone {
 			hint += m.t("status.f8_pane")
 		}

@@ -26,7 +26,7 @@ func sameStyle(a, b lipgloss.Style) bool {
 }
 
 func TestParseInlineMD(t *testing.T) {
-	segs := parseInlineMD("plain **bold** and `code` and [link](http://x) end", chatAITextStyle)
+	segs := parseInlineMD("plain **bold** and `code` and [link](http://x) end", chatAITextStyle, chatInline)
 	texts := make([]string, 0, len(segs))
 	for _, s := range segs {
 		texts = append(texts, s.text)
@@ -49,7 +49,7 @@ func TestParseInlineMD(t *testing.T) {
 
 func TestParseInlineMDUnmatchedMarkersStayLiteral(t *testing.T) {
 	for _, in := range []string{"a ** b", "a * b", "back`tick", "snake_case_name"} {
-		segs := parseInlineMD(in, chatAITextStyle)
+		segs := parseInlineMD(in, chatAITextStyle, chatInline)
 		if got := segText(segs); got != in {
 			t.Errorf("parseInlineMD(%q) text = %q, want unchanged", in, got)
 		}

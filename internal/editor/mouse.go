@@ -543,6 +543,16 @@ func (m *Model) clickBuffer(x, y int, btn tea.MouseButton, mod tea.KeyMod) tea.C
 		}
 	}
 
+	// A Markdown preview is not a page to put a caret in: the rows on screen are
+	// rendered, so a click cannot map to a source position, and the gutter, the
+	// fold chevrons and the drag-selection it would engage all belong to rows
+	// nobody drew. The click is swallowed here, after the pane is chosen (a
+	// split still focuses the half that was clicked), and before all of them.
+	if t.md != nil {
+		m.lastClickValid = false
+		return nil
+	}
+
 	// A click in the gutter toggles markers without moving the cursor. One
 	// shared column: left click flips a breakpoint, middle click (the wheel
 	// button) flips a bookmark. The fold chevron (the last cell) flips the
@@ -872,6 +882,14 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 	// Left rail lists.
 	if x < m.leftRailWidth() {
 		return m.wheelLeftRail(dir)
+	}
+
+	// A Markdown preview scrolls its rendered rows, not the buffer's display
+	// rows: a wrapped paragraph is one source line and several pane rows, so the
+	// pane's own offset would stop short of the end of the page.
+	if t := m.cur(); t != nil && t.md != nil {
+		m.scrollMarkdown(dir)
+		return nil
 	}
 
 	// A picture tab: the wheel scrolls the art with the pane's own offset.

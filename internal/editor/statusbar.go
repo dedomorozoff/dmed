@@ -301,6 +301,11 @@ func (m Model) paneStatusBar(paneIdx int) string {
 	var lncol string
 	if t.img != nil {
 		lncol = t.img.caption("")
+	} else if t.md != nil {
+		// The source caret is still where the reader left it, but nothing on
+		// screen shows it: a line and column under a rendered document is a
+		// position the reader cannot check.
+		lncol = m.t("status.md_preview")
 	} else {
 		lncol = m.t("status.lncol", t.buf.CurLine()+1, t.buf.Col()+1)
 	}

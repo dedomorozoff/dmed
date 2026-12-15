@@ -19,6 +19,28 @@ var (
 	chatMDLinkStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Underline(true)
 )
 
+// chatInline is the inline style set the transcript paints with. It is a value
+// rather than a package global the parser reads: the same parser serves the
+// Markdown preview, which wants its own colours (see mdpreview.go).
+var chatInline = mdStyles{
+	code:   chatMDCodeStyle,
+	bold:   chatMDBoldStyle,
+	italic: chatMDItalicStyle,
+	link:   chatMDLinkStyle,
+	image:  lipgloss.NewStyle().Foreground(lipgloss.Color("245")),
+}
+
+// mdStyles are the inline styles a Markdown renderer paints with. Every field
+// may be the zero style: a caller that wants no emphasis still gets the markup
+// removed, which is the difference between a renderer and a raw dump.
+type mdStyles struct {
+	code   lipgloss.Style
+	bold   lipgloss.Style
+	italic lipgloss.Style
+	link   lipgloss.Style
+	image  lipgloss.Style
+}
+
 // chatBodyPad is the small left margin inside the chat panel between the
 // panel edge and every transcript row.
 const chatBodyPad = 1
@@ -89,17 +111,17 @@ func (m Model) mdRows(content string, w int, addRich func(string, []mdSeg), add 
 		case isMDQuote(trimmed):
 			text := strings.TrimPrefix(trimmed, ">")
 			text = strings.TrimPrefix(text, " ")
-			for _, segs := range wrapSegs(parseInlineMD(text, chatMDQuoteStyle), w) {
+			for _, segs := range wrapSegs(parseInlineMD(text, chatMDQuoteStyle, chatInline), w) {
 				addRich("ai-quote", segs)
 			}
 		case mdBullet(trimmed) != "":
 			// List items are indented, not badged: the panel keeps its
 			// color coding, but no decorative glyph rides in the text.
-			for _, line := range wrapSegs(parseInlineMD(mdBullet(trimmed), chatAITextStyle), max(1, w-2)) {
+			for _, line := range wrapSegs(parseInlineMD(mdBullet(trimmed), chatAITextStyle, chatInline), max(1, w-2)) {
 				addRich("ai", append([]mdSeg{{text: "  ", style: chatMDBulletStyle}}, line...))
 			}
 		default:
-			for _, segs := range wrapSegs(parseInlineMD(line, chatAITextStyle), w) {
+			for _, segs := range wrapSegs(parseInlineMD(line, chatAITextStyle, chatInline), w) {
 				addRich("ai", segs)
 			}
 		}
@@ -147,8 +169,10 @@ func isMDQuote(s string) bool {
 }
 
 // parseInlineMD splits one line into styled spans: `code`, **bold**,
-// *italic*, _italic_ and [text](url). Unmatched markers stay literal text.
-func parseInlineMD(text string, base lipgloss.Style) []mdSeg {
+// *italic*, _italic_, [text](url) and ![alt](src). Unmatched markers stay
+// literal text. The style set is a parameter because the transcript and the
+// Markdown preview parse with the same rules in different colours.
+func parseInlineMD(text string, base lipgloss.Style, st mdStyles) []mdSeg {
 	var segs []mdSeg
 	var buf strings.Builder
 	flush := func() {
@@ -165,7 +189,7 @@ func parseInlineMD(text string, base lipgloss.Style) []mdSeg {
 			end := runeIndexFrom(rs, i+1, '`')
 			if end > i+1 {
 				flush()
-				segs = append(segs, mdSeg{text: string(rs[i+1 : end]), style: chatMDCodeStyle})
+				segs = append(segs, mdSeg{text: string(rs[i+1 : end]), style: st.code})
 				i = end
 				continue
 			}
@@ -173,7 +197,7 @@ func parseInlineMD(text string, base lipgloss.Style) []mdSeg {
 			end := seqIndexFrom(rs, i+2, "**")
 			if end > 0 {
 				flush()
-				segs = append(segs, parseInlineMD(string(rs[i+2:end]), chatMDBoldStyle)...)
+				segs = append(segs, parseInlineMD(string(rs[i+2:end]), st.bold, st)...)
 				i = end + 1
 				continue
 			}
@@ -181,7 +205,7 @@ func parseInlineMD(text string, base lipgloss.Style) []mdSeg {
 			end := runeIndexFrom(rs, i+1, '*')
 			if end > i+1 {
 				flush()
-				segs = append(segs, parseInlineMD(string(rs[i+1:end]), chatMDItalicStyle)...)
+				segs = append(segs, parseInlineMD(string(rs[i+1:end]), st.italic, st)...)
 				i = end
 				continue
 			}
@@ -189,17 +213,39 @@ func parseInlineMD(text string, base lipgloss.Style) []mdSeg {
 			end := runeIndexFrom(rs, i+1, '_')
 			if end > i+1 && (end+1 >= len(rs) || !isWordRune(rs[end+1])) {
 				flush()
-				segs = append(segs, parseInlineMD(string(rs[i+1:end]), chatMDItalicStyle)...)
+				segs = append(segs, parseInlineMD(string(rs[i+1:end]), st.italic, st)...)
 				i = end
 				continue
 			}
+		case c == '!' && i+1 < len(rs) && rs[i+1] == '[':
+			// An image cannot be drawn in a chat row or a text pane, so the
+			// alt text is what the reader gets: markup removed, not bytes.
+			bracketEnd := runeIndexFrom(rs, i+2, ']')
+			if bracketEnd > i+2 && bracketEnd+2 < len(rs) && rs[bracketEnd+1] == '(' {
+				urlEnd := runeIndexFrom(rs, bracketEnd+2, ')')
+				if urlEnd > bracketEnd+2 {
+					flush()
+					segs = append(segs, mdSeg{text: string(rs[i+2 : bracketEnd]), style: st.image})
+					i = urlEnd
+					continue
+				}
+			}
 		case c == '[':
-			bracketEnd := runeIndexFrom(rs, i+1, ']')
+			bracketEnd := mdBracketEnd(rs, i+1)
 			if bracketEnd > i+1 && bracketEnd+2 < len(rs) && rs[bracketEnd+1] == '(' {
 				urlEnd := runeIndexFrom(rs, bracketEnd+2, ')')
 				if urlEnd > bracketEnd+2 {
 					flush()
-					segs = append(segs, mdSeg{text: string(rs[i+1 : bracketEnd]), style: chatMDLinkStyle})
+					label := string(rs[i+1 : bracketEnd])
+					if label == "" {
+						// An empty label is a link whose own address is the
+						// only text it has; showing nothing would hide it.
+						label = string(rs[bracketEnd+2 : urlEnd])
+					}
+					// The label is parsed, not copied: a badge is
+					// [![alt](image)](link), and copying its label verbatim
+					// would print the inner markup instead of the alt text.
+					segs = append(segs, parseInlineMD(label, st.link, st)...)
 					i = urlEnd
 					continue
 				}
@@ -209,6 +255,28 @@ func parseInlineMD(text string, base lipgloss.Style) []mdSeg {
 	}
 	flush()
 	return segs
+}
+
+// mdBracketEnd finds the "]" closing the label opened just before rs[from].
+//
+// The walk counts nesting, because a badge is written [![alt](image)](link):
+// the first "]" belongs to the image inside the label, and taking it would
+// turn the whole badge into a link whose text is "![alt" — markup printed as
+// if it were the label.
+func mdBracketEnd(rs []rune, from int) int {
+	depth := 1
+	for i := from; i < len(rs); i++ {
+		switch rs[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func runeIndexFrom(rs []rune, from int, want rune) int {

@@ -77,6 +77,7 @@ type tab struct {
 	foldTabW      int
 	folds         map[int]bool // folded block start lines; nil = nothing folded
 	img           *imageView   // a picture tab: decoded frames, nil = plain text
+	md            *mdView      // a Markdown tab rendered instead of shown: nil = source
 	delimMatch    buffer.DelimiterMatch
 	hasDelimMatch bool
 	// modSeen is the buffer change counter the buffer:modified publication
@@ -1873,6 +1874,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// A paste arrives as one message carrying the whole text, so a
 				// check written for key presses alone would miss it entirely.
 				m.msg = m.t("msg.image_readonly")
+			} else if t := m.cur(); t != nil && t.md != nil {
+				// Same door for the preview: a paste is text and the preview
+				// shows no text field, so it lands in the buffer the reader
+				// cannot see.
+				m.msg = m.t("msg.md_preview_readonly")
 			} else if m.termOpen && m.termSession != nil {
 				_, _ = m.termSession.Write([]byte(strings.ReplaceAll(text, "\r\n", "\r")))
 			} else {
