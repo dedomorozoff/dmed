@@ -123,6 +123,11 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 			if a := m.statusIconAt(x); a != actNone {
 				return m.activateStatusIcon(a)
 			}
+			// The "markdown preview" chip is the button back to the source.
+			if x0, x1, ok := m.mdPreviewButtonBox(); ok && x >= x0 && x < x1 {
+				m.toggleMarkdownPreview()
+				return nil
+			}
 		}
 		return nil
 	}

@@ -339,7 +339,11 @@ The code is split into focused internal packages:
   picture does, since both are rows about a caret that is not on screen. Every
   key that would edit is answered here — as is a paste (`tea.PasteMsg`) and a
   click (`clickBuffer`) — because a preview paints text that looks editable; a
-  `path:line` jump drops the preview instead, in `openLocation`), `plugins.go`,
+  `path:line` jump drops the preview instead, in `openLocation`. The
+  `markdown preview` chip on the status line is a button, not just a label: a
+  click inside its painted cell calls `toggleMarkdownPreview` and returns to
+  the source (`mdPreviewButtonBox` reads the box back from the stripped row so
+  the hit test cannot drift from the layout), the same way `Esc` does), `plugins.go`,
   `plugin_store.go`,
   `lsp.go` (server lifecycle: lazy spawn, the generation-stamped death report —
   a crash is announced with the server's own first stderr line and the respawn

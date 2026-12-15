@@ -3343,12 +3343,16 @@ func (m Model) statusBar() string {
 		mid = statusStyle.Render("  " + m.msg)
 	}
 	right := ""
+	rightStyle := statusStyle
 	if !perPane {
 		if t.md != nil {
 			// A preview draws no caret: the source's line and column are still
 			// there, but nothing on screen shows them, so the row says what the
-			// pane is showing instead of a position nobody can check.
-			right = m.t("status.md_preview")
+			// pane is showing instead of a position nobody can check. The chip
+			// is also the button back to the source: a click on it is matched
+			// by mdPreviewButtonBox, the same way Esc returns from the keys.
+			right = " " + m.t("status.md_preview") + " "
+			rightStyle = statusHiStyle
 		} else {
 			right = m.t("status.lncol", t.buf.CurLine()+1, t.buf.Col()+1)
 		}
@@ -3378,7 +3382,7 @@ func (m Model) statusBar() string {
 			hint += m.t("status.f8_pane")
 		}
 	}
-	rightBar := hintStyle.Render(hint) + langStyle.Render(langTag) + statusStyle.Render(fileInfo) + statusStyle.Render(right)
+	rightBar := hintStyle.Render(hint) + langStyle.Render(langTag) + statusStyle.Render(fileInfo) + rightStyle.Render(right)
 
 	// The active file name already lives in the tab bar, so the status line
 	// only carries the icon strip, the split marker and the git branch.

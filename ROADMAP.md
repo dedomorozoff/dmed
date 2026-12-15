@@ -1379,6 +1379,8 @@ point of writing them down is not to plan the same work twice.
       change counter, the preview keeps its own scroll offset, and every key
       that would edit is dropped with "the preview is read-only" — a click and
       a paste included, because a preview paints text that looks editable.
+      The `markdown preview` chip on the status line is a button: a click on it
+      returns to the source, the same as `Esc`.
 - [ ] **Listening ports & processes** (pure-Go `/proc` on Linux) as a palette
       command, so `launch_request = attach` has a PID to point at.
 

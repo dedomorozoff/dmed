@@ -285,6 +285,31 @@ func (m *Model) activateStatusIcon(a statusAction) tea.Cmd {
 	return nil
 }
 
+// mdPreviewButtonBox returns the columns [x0, x1) of the "markdown preview"
+// chip on the app-wide status line: the button that returns a previewing tab
+// to its source. The box is read back from the painted row with the styles
+// stripped, so it cannot drift from the layout when the file, language or
+// branch badges change width. A split draws its own per-pane bars and the
+// main line carries no preview chip, so ok is false there; a source tab has
+// no button either (its hint advertises the chord that opens the preview).
+func (m Model) mdPreviewButtonBox() (x0, x1 int, ok bool) {
+	if m.layout != splitNone || !m.statusIconsVisible() {
+		return 0, 0, false
+	}
+	t := m.activeTab()
+	if t == nil || t.md == nil {
+		return 0, 0, false
+	}
+	label := " " + m.t("status.md_preview") + " "
+	plain := stripANSI(m.statusBar())
+	idx := strings.LastIndex(plain, label)
+	if idx < 0 {
+		return 0, 0, false
+	}
+	x0 = lipgloss.Width(plain[:idx])
+	return x0, x0 + lipgloss.Width(label), true
+}
+
 // paneStatusBar renders the status line docked at the bottom of each pane in a
 // split. It reports that pane's own file, cursor position and file format. The
 // app-wide line (icon strip, branch, transient messages, hints) stays on the

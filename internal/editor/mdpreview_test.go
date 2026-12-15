@@ -313,6 +313,43 @@ func TestMarkdownPreviewIsNotAPageToClickIn(t *testing.T) {
 	}
 }
 
+// TestMarkdownPreviewChipIsAButtonBackToTheSource: the status-bar label is
+// clickable — a click inside its painted cell returns the tab to the source,
+// the same way Esc does, and a click elsewhere on the bar leaves the preview
+// alone.
+func TestMarkdownPreviewChipIsAButtonBackToTheSource(t *testing.T) {
+	m := openMarkdownTab(t, "# Title\n\nbody\n")
+	x0, x1, ok := m.mdPreviewButtonBox()
+	if !ok || x1 <= x0 {
+		t.Fatalf("mdPreviewButtonBox = (%d, %d, %v), want the painted chip", x0, x1, ok)
+	}
+	plain := []rune(stripANSI(m.statusBar()))
+	if x1 > len(plain) {
+		t.Fatalf("the box %d..%d is outside the %d-cell status row", x0, x1, len(plain))
+	}
+	if got := strings.TrimSpace(string(plain[x0:x1])); got != m.t("status.md_preview") {
+		t.Fatalf("the box %d..%d names %q, want %q", x0, x1, got, m.t("status.md_preview"))
+	}
+
+	// A click elsewhere on the row does not leave the preview.
+	_ = m.handleMouseClick(tea.MouseClickMsg{Button: tea.MouseLeft, X: x0 - 1, Y: m.statusBarRow()})
+	if m.cur().md == nil {
+		t.Fatal("a click left of the chip closed the preview")
+	}
+
+	// The chip itself does.
+	_ = m.handleMouseClick(tea.MouseClickMsg{Button: tea.MouseLeft, X: x0, Y: m.statusBarRow()})
+	if m.cur().md != nil {
+		t.Fatal("a click on the chip did not return to the source")
+	}
+	if m.msg != m.t("msg.md_preview_off") {
+		t.Fatalf("status = %q, want the source note", m.msg)
+	}
+	if _, _, ok := m.mdPreviewButtonBox(); ok {
+		t.Fatal("the source tab still reports a preview button")
+	}
+}
+
 // TestMarkdownPreviewLeavesForAJump: a path:line jump names a source position,
 // so the tab it lands in must show that source — a caret moving behind the
 // document would be a jump the reader never sees.
