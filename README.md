@@ -89,7 +89,7 @@ into is exactly where you cannot `apt install` a toolchain.
 ### Databases & Pictures
 
 - **SQLite browser**: a `.sqlite`/`.db` file (magic-header checked, so a text-only `.db` stays a text tab) opens a paged table browser — substring filter over every column (`/`), sorting (`o`), the CREATE statement (`s`), immediate cell editing (`Enter`, empty = NULL), row insert (`Ctrl+N`)/delete (`Ctrl+D`). Views and `WITHOUT ROWID` tables open read-only.
-- **Table viewer**: `.csv`, `.tsv`, `.jsonl` and `.ndjson` open as a read-only paged grid — quoted CSV fields and CR/LF are parsed, JSONL's first records define the columns and an object with other keys keeps its raw line in the grid. The reader seeks through a sparse byte index instead of loading the file, so a 2 GB dump opens as fast as a small one; arrows move, PgUp/PgDn page, Home/End jump, `End` counts the rows once on demand, `Esc` closes.
+- **Table viewer**: `.csv`, `.tsv`, `.jsonl`, `.ndjson` and `.parquet` open as a read-only paged grid — quoted CSV fields and CR/LF are parsed, JSONL's first records define the columns and an object with other keys keeps its raw line, and Parquet's top-level columns are read through pure-Go parquet-go. The text readers seek through a sparse byte index instead of loading the file, so a 2 GB dump opens as fast as a small one; arrows move, PgUp/PgDn page, Home/End jump, `End` counts the rows once on demand, `Esc` closes.
 - **Hex viewer**: a file that is not plausible text opens as a read-only offset/hex/ASCII grid instead of showing mojibake or being refused. `ReadAt` loads one screenful, so opening a large blob costs one stat and one page; arrows move byte by byte, PgUp/PgDn page, Home/End jump, `Esc` closes. Editing a byte is deliberately left for later — it will have to become a `Change` and pass diff review, not become a second write path.
 - **ASCII picture preview**: png/jpg/jpeg/gif/bmp render as half-block art with the terminal's colour profile (graceful ANSI/ASCII fallback), GIFs animate, tall pictures scroll (wheel included), tabs are read-only, the watcher re-decodes changes.
 
@@ -542,7 +542,8 @@ internal/doctor/     the `dmed doctor` report (testable probes, text output)
 internal/dap/        DAP client (framing, stdio/reverse launchers)
 internal/dbgp/       DBGp client for Xdebug (PHP): NUL-framed XML protocol
 internal/sqlitedb/   TUI-free SQLite data layer (modernc.org/sqlite, pure Go)
-internal/tableview/  TUI-free paged CSV/TSV/JSONL reader with a sparse index
+internal/tableview/  TUI-free paged CSV/TSV/JSONL/Parquet reader
+internal/parquetview/ TUI-free Parquet page reader (pure-Go parquet-go)
 internal/hexview/    TUI-free ReadAt window behind the binary hex viewer
 internal/imgprev/    TUI-free ASCII terminal preview of images
 internal/plugin/     Lua plugin framework (gopher-lua)

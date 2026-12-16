@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/parquet-go/parquet-go"
 )
 
 func openTable(t *testing.T, name, content string) (Model, string) {
@@ -133,6 +134,39 @@ func TestJSONLOpensWithRawRows(t *testing.T) {
 	m = press(m, tea.KeyPressMsg{Code: tea.KeyPgDown})
 	if m.tblOff == 0 || len(m.tblRows) == 0 {
 		t.Fatal("the second page must load")
+	}
+}
+
+func TestParquetOpensInTheTableGrid(t *testing.T) {
+	type record struct {
+		ID   int64
+		Name string
+	}
+	path := filepath.Join(t.TempDir(), "dump.parquet")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := parquet.Write(f, []record{{1, "alex"}, {2, "bob"}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	m := New(path)
+	m.width, m.height = 100, 24
+	t.Cleanup(func() {
+		if m.tblReader != nil {
+			_ = m.tblReader.Close()
+		}
+	})
+	if !m.tblOpen {
+		t.Fatalf("a .parquet file must open the table grid (msg=%q)", m.msg)
+	}
+	if got := strings.Join(m.tblCols, "|"); got != "ID|Name" {
+		t.Fatalf("columns = %q", got)
+	}
+	frame := strings.Join(plainRows(m.View().Content), "\n")
+	if !strings.Contains(frame, "alex") || !strings.Contains(frame, "PARQUET") {
+		t.Fatalf("parquet grid = %s", frame)
 	}
 }
 

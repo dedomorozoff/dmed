@@ -18,15 +18,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"dmed/internal/parquetview"
 )
 
 // Format is one of the data shapes this reader understands.
 type Format string
 
 const (
-	CSV   Format = "csv"
-	TSV   Format = "tsv"
-	JSONL Format = "jsonl"
+	CSV     Format = "csv"
+	TSV     Format = "tsv"
+	JSONL   Format = "jsonl"
+	PARQUET Format = "parquet"
 )
 
 const (
@@ -53,6 +56,8 @@ func Detect(path string) (Format, bool) {
 		return TSV, true
 	case ".jsonl", ".ndjson":
 		return JSONL, true
+	case ".parquet":
+		return PARQUET, true
 	}
 	return "", false
 }
@@ -70,6 +75,7 @@ type Row struct {
 // the file handle is released by Close.
 type Reader struct {
 	f      *os.File
+	pq     *parquetview.Reader
 	br     *bufio.Reader
 	path   string
 	format Format
@@ -92,13 +98,23 @@ func Open(path string) (*Reader, error) {
 	if !ok {
 		return nil, fmt.Errorf("not a table file: %s", path)
 	}
+	var size int64
+	if st, stErr := os.Stat(path); stErr == nil {
+		size = st.Size()
+	}
+	if format == PARQUET {
+		pq, err := parquetview.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		return &Reader{
+			pq: pq, path: path, format: format, size: size,
+			columns: pq.Columns(), count: pq.NumRows(), counted: true,
+		}, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
-	}
-	var size int64
-	if st, stErr := f.Stat(); stErr == nil {
-		size = st.Size()
 	}
 	r := &Reader{
 		f: f, br: bufio.NewReader(f), path: path,
@@ -128,7 +144,15 @@ func Open(path string) (*Reader, error) {
 
 // Close releases the file. Safe to call twice.
 func (r *Reader) Close() error {
-	if r == nil || r.f == nil {
+	if r == nil {
+		return nil
+	}
+	if r.pq != nil {
+		err := r.pq.Close()
+		r.pq = nil
+		return err
+	}
+	if r.f == nil {
 		return nil
 	}
 	err := r.f.Close()
@@ -157,6 +181,17 @@ func (r *Reader) Page(start, limit int) ([]Row, error) {
 	}
 	if limit <= 0 {
 		return nil, nil
+	}
+	if r.pq != nil {
+		rows, err := r.pq.Page(start, limit)
+		out := make([]Row, len(rows))
+		for i, row := range rows {
+			out[i] = Row{Cells: row.Cells}
+			if len(row.Cells) > 0 {
+				out[i].Raw = row.Cells[0]
+			}
+		}
+		return out, err
 	}
 	raw, err := r.scanRecords(start+r.dataStart, limit)
 	out := make([]Row, 0, len(raw))

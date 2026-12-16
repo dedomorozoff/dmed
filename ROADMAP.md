@@ -1356,12 +1356,13 @@ point of writing them down is not to plan the same work twice.
       SQLite browser's grid painting and shared status row: arrows move,
       PgUp/PgDn page, Home starts, End counts once on demand, Esc closes. The
       reader is read-only by construction, so there is no second write path.
-- [ ] **Parquet viewer** — the remaining half of the table idea: the format a
-      server-side dump is actually written in, at the cost of one pure-Go reader
-      (parquet-go, no CGO — checked against the 8-platform cross build before it
-      lands). It must be the same pager as CSV/TSV/JSONL: a 2 GB dump opens in
-      the same time as a 2 KB one, or the viewer is useless exactly where it is
-      needed.
+- [x] **Parquet viewer.** Done 2026-12-16: `internal/parquetview` reads a
+      footer and one page at a time through pure-Go parquet-go (no CGO; the
+      8-platform cross build is checked). `internal/tableview` exposes it as the
+      same columns/cells/rows shape as CSV/TSV/JSONL, so the editor's one grid
+      paints all four formats — no second panel and no second set of chords.
+      Opening seeks to a row instead of loading the file, which is what keeps a
+      large dump as cheap to open as a small one.
 - [x] **Hex viewer (read-only half).** Done 2026-12-16: a binary file opens as
       an offset/hex/ASCII grid instead of being refused; `internal/hexview`
       reads one window with `ReadAt`, so opening a blob is one stat and one

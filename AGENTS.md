@@ -594,6 +594,12 @@ The code is split into focused internal packages:
   being guessed into columns. The editor's `table_view.go` reuses the SQLite
   grid painter and shared status row, and is read-only by construction — a
   table grid must not become a second way to write a file behind review.
+- `internal/parquetview/` — TUI-free Parquet page reader: the footer is opened
+  once, `SeekToRow` plus a bounded `Read` into a `map[string]any` answers one
+  page, and top-level schema fields become the columns. Pure-Go parquet-go keeps
+  CGO out of the eight-platform cross build. `internal/tableview` folds it into
+  the same columns/cells shape as CSV/TSV/JSONL, so the editor has one grid and
+  one set of chords for every table format.
 - `internal/hexview/` — TUI-free `ReadAt` window behind the binary hex viewer:
   open is one `Stat` plus one page read, so a blob never loads whole. The
   editor's `hex_view.go` paints offsets, bytes and an ASCII gutter from that

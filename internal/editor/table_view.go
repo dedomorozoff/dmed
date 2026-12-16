@@ -27,10 +27,13 @@ const (
 // cannot be opened (missing, unreadable, malformed header) is reported by the
 // caller, which falls back to the ordinary text view.
 func (m *Model) tryOpenTable(path string) error {
-	if _, ok := tableview.Detect(path); !ok {
+	format, ok := tableview.Detect(path)
+	if !ok {
 		return fmt.Errorf("not a table file: %s", path)
 	}
-	if !isPlausibleText(path) {
+	// Parquet is binary by design; only the text formats get the plausibility
+	// check. A .csv full of NULs is not a table, a .parquet full of them is.
+	if format != tableview.PARQUET && !isPlausibleText(path) {
 		return fmt.Errorf("binary file named as a table: %s", path)
 	}
 	r, err := tableview.Open(path)

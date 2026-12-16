@@ -56,14 +56,16 @@ opens an empty buffer.
 A
 .Pa .csv ,
 .Pa .tsv ,
-.Pa .jsonl
-or
+.Pa .jsonl ,
 .Pa .ndjson
+or
+.Pa .parquet
 file opens as a read-only, paged table grid instead of a text buffer.
 Quoted fields are parsed; for JSONL the first records define the columns and
 a later object with other keys keeps its raw line.
 The file is never loaded whole: a sparse byte index lets the viewer seek to a
 page, so a large dump opens as fast as a small one.
+Parquet files are read through pure-Go parquet-go, without CGO.
 The arrow keys move between cells, PgUp/PgDn change page, Home jumps to the
 first row, End counts the rows once and jumps to the last, and Esc closes the
 grid.

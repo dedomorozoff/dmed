@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/parquet-go/parquet-go"
 )
 
 func writeTable(t *testing.T, name, content string) string {
@@ -22,6 +24,7 @@ func TestDetect(t *testing.T) {
 		"dump.csv": CSV, "DUMP.CSV": CSV,
 		"dump.tsv": TSV,
 		"x.jsonl":  JSONL, "x.ndjson": JSONL,
+		"x.parquet": PARQUET,
 	} {
 		got, ok := Detect(path)
 		if !ok || got != want {
@@ -175,6 +178,47 @@ func TestEmptyTable(t *testing.T) {
 		t.Fatalf("page = %+v, %v", rows, err)
 	}
 	if n, err := r.Count(); err != nil || n != 0 {
+		t.Fatalf("count = %d, %v", n, err)
+	}
+}
+
+// Parquet goes through the same table shape: columns, cells and a page. The
+// editor's grid does not need a second viewer for a second binary format.
+func TestParquetUsesTheTableShape(t *testing.T) {
+	type record struct {
+		ID   int64
+		Name string
+	}
+	path := filepath.Join(t.TempDir(), "data.parquet")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]record, 80)
+	for i := range rows {
+		rows[i] = record{ID: int64(i), Name: fmt.Sprintf("n%d", i)}
+	}
+	if err := parquet.Write(f, rows); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+
+	r, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if r.Format() != PARQUET || r.Size() == 0 {
+		t.Fatalf("format=%q size=%d", r.Format(), r.Size())
+	}
+	if got := strings.Join(r.Columns(), "|"); got != "ID|Name" {
+		t.Fatalf("columns = %q", got)
+	}
+	page, err := r.Page(70, 20)
+	if err != nil || len(page) != 10 || page[0].Cells[1] != "n70" || page[9].Cells[0] != "79" {
+		t.Fatalf("parquet page = %+v, err %v", page, err)
+	}
+	if n, err := r.Count(); err != nil || n != 80 {
 		t.Fatalf("count = %d, %v", n, err)
 	}
 }
