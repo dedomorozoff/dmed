@@ -10,6 +10,7 @@ import (
 
 	"dmed/internal/ai"
 	"dmed/internal/debug"
+	"dmed/internal/run"
 	"dmed/internal/verify"
 )
 
@@ -61,23 +62,64 @@ func (m *Model) startChatSelfCheck() (tea.Cmd, bool) {
 	m.chatVerifyCancel = cancel
 	m.chatVerifyBusy = true
 	m.chatBusy = true
-	m.msg = m.t("chat.self_check_running")
+	command, failed := m.chatFailedTestRun()
+	if command != "" {
+		m.msg = m.t("chat.self_check_tests_running")
+	} else {
+		m.msg = m.t("chat.self_check_running")
+	}
 	m.rebuildChatRows()
 
 	root := m.root
 	gen := m.chatGen
 	run := m.verifyProposal
+	runTests := m.verifyTests
 	return func() tea.Msg {
 		var rep verify.Report
 		debug.CapturePanicReport(func() {
 			if run != nil {
 				rep = run(ctx, root, changes)
-				return
+			} else {
+				rep = verify.Check(ctx, root, changes, verify.Options{})
 			}
-			rep = verify.Check(ctx, root, changes, verify.Options{})
+			// Only a clean compile earns a test rerun: broken code cannot be
+			// tested, and the compiler's error is the one the model can fix.
+			if command != "" && len(rep.Diagnostics) == 0 {
+				var tests verify.Report
+				if runTests != nil {
+					tests = runTests(ctx, root, command, changes, failed)
+				} else {
+					tests = verify.CheckTests(ctx, root, command, changes, failed, verify.Options{})
+				}
+				rep.Merge(tests)
+			}
 		})
 		return chatVerifyMsg{gen: gen, report: rep}
 	}, true
+}
+
+// chatFailedTestRun is the narrow second opinion: the last failed [run] task,
+// if it is a plain `go test` with named failures. A hand-written filter, a
+// stopped task or any other command is left alone — rewriting what the human
+// ran would change the meaning of the check without saying so.
+func (m Model) chatFailedTestRun() (string, []string) {
+	if !m.cfg.AI.SelfCheckTests || m.runSnap.Running || m.runSnap.Stopped || m.runSnap.Exit == 0 {
+		return "", nil
+	}
+	command := strings.TrimSpace(m.runSnap.Task.Command)
+	if !strings.HasPrefix(command, "go test") {
+		return "", nil
+	}
+	failed := m.runSnap.Tests.FailedTests()
+	if len(failed) == 0 {
+		return "", nil
+	}
+	// The same narrowness CheckTests applies: a hand-written -run is a
+	// decision, not something the self-check may rewrite.
+	if _, ok := run.RerunFailed(command, failed); !ok {
+		return "", nil
+	}
+	return command, failed
 }
 
 // cancelChatVerify stops an in-flight self-check. The generation guard would

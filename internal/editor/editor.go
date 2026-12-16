@@ -852,6 +852,7 @@ type Model struct {
 	chatVerifyBusy   bool
 	chatVerifyCancel context.CancelFunc
 	verifyProposal   func(ctx context.Context, root string, changes []verify.Change) verify.Report
+	verifyTests      func(ctx context.Context, root, command string, changes []verify.Change, failed []string) verify.Report
 
 	// Token accounting for the session: chatTurnUsage adds up the reports of
 	// the turn in progress (tool rounds included), chatSessionUsage is the

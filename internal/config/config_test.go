@@ -360,8 +360,8 @@ tree_width = 20
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 13 {
-		t.Errorf("wrote %d keys, want 13", n)
+	if n != 15 {
+		t.Errorf("wrote %d keys, want 15", n)
 	}
 
 	data, _ := os.ReadFile(path)
@@ -393,8 +393,8 @@ func TestWriteAIRetainsMissingKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 13 {
-		t.Errorf("wrote %d keys, want 13 (2 existing + 11 added)", n)
+	if n != 15 {
+		t.Errorf("wrote %d keys, want 15 (2 existing + 13 added)", n)
 	}
 	data, _ := os.ReadFile(path)
 	out := string(data)
@@ -531,6 +531,19 @@ func TestSelfCheckDefaultsOnAndLoads(t *testing.T) {
 	}
 	if cfg := Load(dir); cfg.AI.SelfCheck {
 		t.Error("self_check = false must switch the compile check off")
+	}
+}
+
+func TestSelfCheckTestsLoads(t *testing.T) {
+	if !Defaults().AI.SelfCheckTests {
+		t.Fatal("self_check_tests must default to true: a failed test is the cheapest second opinion")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".dmed.conf"), []byte("[ai]\nself_check_tests = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := Load(dir); cfg.AI.SelfCheckTests {
+		t.Error("self_check_tests = false must switch the test rerun off")
 	}
 }
 

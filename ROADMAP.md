@@ -1317,12 +1317,11 @@ point of writing them down is not to plan the same work twice.
       file and the last run's exit code are **not** part of this step: both
       describe the bytes already on disk, and a proposal that is not on disk
       yet needs the overlay.
-- [ ] **Self-healing loop, the run half.** Run the last failed `[run]` task
-      against the proposal before review. A `[run]` command is the user's own
-      shell line, so it cannot take an overlay as it stands: this needs either
-      a declared checker command that can (a Go build/test task) or a throwaway
-      worktree, and neither is free. Until then the human runs the task after
-      applying, as today.
+- [x] **Self-healing loop, the run half.** Done: the last failed plain `go
+      test` task is rerun against the proposal through the same overlay,
+      narrowed to the tests that failed (`internal/verify`, `internal/run`
+      `ShellArgs`, `internal/editor/verify.go`). A hand-written `-run` filter
+      or any other command is left alone.
 - [x] **MCP client.** `internal/mcp` speaks stdio JSON-RPC (newline framing),
       `[ai] mcp.<name>` attaches servers, calls park for a human y/n, plan mode
       drops `mcp_` names. Missing: the SSE transport.

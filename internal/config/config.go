@@ -272,6 +272,12 @@ type AIConfig struct {
 	// one correction instead of to the human. It is on by default; a project
 	// with no Go module simply has nothing to compile.
 	SelfCheck bool
+	// SelfCheckTests reruns the last failed plain `go test` task against the
+	// same overlay before review, narrowed to the tests that failed. It only
+	// fires when a failed task is on screen and the command is one this narrow
+	// path can safely rewrite; a hand-written filter or any other command is
+	// left alone.
+	SelfCheckTests bool
 	// Mode_ is the agent mode ("plan" | "act"). The trailing underscore avoids
 	// colliding with the Mode() accessor.
 	Mode_ string
@@ -468,6 +474,8 @@ func Settings(cfg Config) []Setting {
 		{"ai", "allow_run", cfg.AI.AllowRun},
 		{"ai", "mcp_ask", strconv.FormatBool(cfg.AI.MCPAsk)},
 		{"ai", "ghost_auto", strconv.FormatBool(cfg.AI.GhostAuto)},
+		{"ai", "self_check", strconv.FormatBool(cfg.AI.SelfCheck)},
+		{"ai", "self_check_tests", strconv.FormatBool(cfg.AI.SelfCheckTests)},
 		{"ai", "api_path", cfg.AI.APIPath},
 		{"ai", "models_path", cfg.AI.ModelsPath},
 		{"agent", "context_max", strconv.Itoa(cfg.Agent.ContextMax)},
@@ -578,8 +586,9 @@ func Defaults() Config {
 			// Ghost completes on a pause, not only after Enter.
 			GhostAuto: true,
 			// A proposal is compiled before the human is asked to review it.
-			SelfCheck: true,
-			Mode_:     string(ModeAct),
+			SelfCheck:      true,
+			SelfCheckTests: true,
+			Mode_:          string(ModeAct),
 			SystemPrompt: "You are a helpful coding assistant inside the dmed editor. " +
 				"Answer concisely, in the language the user writes in. You have tools: EDIT creates " +
 				"or rewrites a whole file, READ reads a file, SEARCH finds text, LIST_DIR and GLOB " +
@@ -876,6 +885,9 @@ func loadFile(path string, cfg *Config) {
 		if v, ok := s["self_check"]; ok {
 			cfg.AI.SelfCheck = parseBool(v)
 		}
+		if v, ok := s["self_check_tests"]; ok {
+			cfg.AI.SelfCheckTests = parseBool(v)
+		}
 		// mcp.<name> = command [args...] attaches an external MCP tool
 		// server over stdio; an empty value removes one the other config
 		// file added. An open-ended key grammar, kept as written: whether
@@ -1146,6 +1158,8 @@ func WriteAI(path string, ai AIConfig) (int, error) {
 		{"allow_run", ai.AllowRun},
 		{"api_path", ai.APIPath},
 		{"models_path", ai.ModelsPath},
+		{"self_check", strconv.FormatBool(ai.SelfCheck)},
+		{"self_check_tests", strconv.FormatBool(ai.SelfCheckTests)},
 	}
 	// tools_enabled / tools_disabled are deliberately absent: they are a
 	// curated, hand-edited whitelist, and the wizard must not clobber it when

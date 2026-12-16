@@ -157,6 +157,143 @@ func Check(ctx context.Context, root string, changes []Change, opts Options) Rep
 	return rep
 }
 
+// CheckTests reruns the last failed plain `go test` task against the proposal,
+// narrowed to the tests that failed. The overlay is the same one a compile
+// check uses: the toolchain reads the proposed bytes while the working tree
+// stays untouched. Anything but a plain, unfiltered `go test` is refused —
+// rewriting a user's shell line would change what the task means without
+// saying so. A check that cannot answer says why in Note, never in an error.
+func CheckTests(ctx context.Context, root, command string, changes []Change, failed []string, opts Options) Report {
+	rep := Report{}
+	if len(failed) == 0 || !strings.HasPrefix(strings.TrimSpace(command), "go test") {
+		rep.Note = "no plain Go test to rerun"
+		return rep
+	}
+	narrowed, ok := run.RerunFailed(command, failed)
+	if !ok {
+		rep.Note = "the last failed task is not a plain go test"
+		return rep
+	}
+	contents := mergeChanges(root, changes)
+	paths := make([]string, 0, len(contents))
+	for p := range contents {
+		if strings.EqualFold(filepath.Ext(p), ".go") {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		rep.Note = "no Go files in the proposal"
+		return rep
+	}
+	sort.Strings(paths)
+
+	tmp, err := os.MkdirTemp("", "dmed-verify-test-")
+	if err != nil {
+		rep.Note = "verification workspace: " + err.Error()
+		return rep
+	}
+	defer os.RemoveAll(tmp)
+	overlay, ovPath, err := writeOverlay(tmp, contents, paths)
+	if err != nil {
+		rep.Note = err.Error()
+		return rep
+	}
+
+	// The overlay flag goes straight after `go test`, before any argument the
+	// narrowed command carries. Quotes keep a temp path with spaces intact in
+	// both sh and cmd; the path itself is generated, never user text.
+	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(narrowed), "go test"))
+	withOverlay := `go test -overlay="` + ovPath + `"`
+	if rest != "" {
+		withOverlay += " " + rest
+	}
+	name, args := run.ShellArgs(withOverlay)
+	out, runErr := opts.run(ctx, root, name, args...)
+	rep.Diagnostics = parseTestFailures(out, root, overlay)
+	if runErr != nil && len(rep.Diagnostics) == 0 && rep.Note == "" {
+		rep.Note = firstLine(out)
+		if rep.Note == "" {
+			rep.Note = runErr.Error()
+		}
+	}
+	if ctx.Err() != nil && rep.Note == "" {
+		rep.Note = "timed out before the tests answered"
+	}
+	rep.normalize()
+	return rep
+}
+
+// parseTestFailures turns the failed results of a test run into diagnostics
+// against the proposed paths. A location without a resolvable file is dropped:
+// guessing which package a bare name came from would open the wrong file.
+func parseTestFailures(out, root string, overlay map[string]string) []Diagnostic {
+	tr := run.ParseTests(strings.Split(out, "\n"))
+	module := moduleName(root)
+	var diags []Diagnostic
+	for _, res := range tr.Results {
+		if res.Status != run.TestFailed || res.File == "" {
+			continue
+		}
+		path := resolveTestFile(root, module, res.File, res.Pkg, overlay)
+		if path == "" {
+			continue
+		}
+		if mapped, ok := overlay[pathKey(path)]; ok {
+			path = mapped
+		}
+		msg := strings.TrimSpace(res.Message)
+		if msg == "" {
+			msg = "test failed: " + res.Name
+		}
+		line := res.Line
+		if line < 1 {
+			line = 1
+		}
+		diags = append(diags, Diagnostic{Path: path, Line: line, Col: 1, Message: msg})
+	}
+	return diags
+}
+
+func resolveTestFile(root, module, file, pkg string, overlay map[string]string) string {
+	if module != "" && pkg != "" && (pkg == module || strings.HasPrefix(pkg, module+"/")) {
+		rel := strings.TrimPrefix(strings.TrimPrefix(pkg, module), "/")
+		p := filepath.Join(root, filepath.FromSlash(rel), filepath.FromSlash(file))
+		if _, ok := overlay[pathKey(p)]; ok {
+			return p
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	// A panic or a truncated summary can leave the package unnamed. A unique
+	// base-name match among the proposed files is still honest; two candidates
+	// are not, so say nothing rather than point at one of them.
+	var matches []string
+	for p := range overlay {
+		if filepath.Base(p) == filepath.Base(file) {
+			matches = append(matches, p)
+		}
+	}
+	if len(matches) == 1 {
+		return matches[0]
+	}
+	return ""
+}
+
+func moduleName(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "module ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "module "))
+		}
+	}
+	return ""
+}
+
 // mergeChanges folds repeated proposals for one path into the last one, which
 // is what a review of that path would show. A relative path is resolved
 // against the project root, never the process working directory.
@@ -194,6 +331,33 @@ func parseGo(path, src string) []Diagnostic {
 		out = append(out, Diagnostic{Path: path, Line: 1, Col: 1, Message: err.Error()})
 	}
 	return out
+}
+
+// writeOverlay stages the proposed bytes inside a temporary workspace and
+// writes the JSON map the Go toolchain reads with -overlay. Both checks use it,
+// so a compile check and a failed-test rerun see exactly the same proposal.
+func writeOverlay(tmp string, contents map[string]string, paths []string) (map[string]string, string, error) {
+	overlay := make(map[string]string, len(paths))
+	for i, p := range paths {
+		dir := filepath.Join(tmp, fmt.Sprintf("f%d", i))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, "", fmt.Errorf("verification workspace: %w", err)
+		}
+		dst := filepath.Join(dir, filepath.Base(p))
+		if err := os.WriteFile(dst, []byte(contents[p]), 0o600); err != nil {
+			return nil, "", fmt.Errorf("verification workspace: %w", err)
+		}
+		overlay[p] = dst
+	}
+	data, err := json.Marshal(map[string]any{"Replace": overlay})
+	if err != nil {
+		return nil, "", fmt.Errorf("overlay: %w", err)
+	}
+	ovPath := filepath.Join(tmp, "overlay.json")
+	if err := os.WriteFile(ovPath, data, 0o600); err != nil {
+		return nil, "", fmt.Errorf("overlay: %w", err)
+	}
+	return overlay, ovPath, nil
 }
 
 // vetPackages runs one `go vet -overlay` per module that owns a changed file.
@@ -250,28 +414,9 @@ func vetPackages(ctx context.Context, root string, contents map[string]string, g
 	}
 	defer os.RemoveAll(tmp)
 
-	overlay := make(map[string]string, len(goFiles))
-	for i, p := range goFiles {
-		dir := filepath.Join(tmp, fmt.Sprintf("f%d", i))
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			rep.Note = "verification workspace: " + err.Error()
-			return rep
-		}
-		dst := filepath.Join(dir, filepath.Base(p))
-		if err := os.WriteFile(dst, []byte(contents[p]), 0o600); err != nil {
-			rep.Note = "verification workspace: " + err.Error()
-			return rep
-		}
-		overlay[p] = dst
-	}
-	data, err := json.Marshal(map[string]any{"Replace": overlay})
+	overlay, ovPath, err := writeOverlay(tmp, contents, goFiles)
 	if err != nil {
-		rep.Note = "overlay: " + err.Error()
-		return rep
-	}
-	ovPath := filepath.Join(tmp, "overlay.json")
-	if err := os.WriteFile(ovPath, data, 0o600); err != nil {
-		rep.Note = "overlay: " + err.Error()
+		rep.Note = err.Error()
 		return rep
 	}
 
@@ -361,6 +506,18 @@ func parseVet(out, moduleRoot string, overlay map[string]string, dirs map[string
 
 // normalize sorts, removes duplicates, and applies the cap. Deterministic
 // output matters twice: the model reads it, and the tests assert it.
+// Merge folds a second check into the first. A note from the first check wins
+// when both spoke: the earlier, cheaper answer is the one a human reads first.
+// Diagnostics are normalized again so the order stays deterministic.
+func (r *Report) Merge(other Report) {
+	r.Diagnostics = append(r.Diagnostics, other.Diagnostics...)
+	r.Truncated = r.Truncated || other.Truncated
+	if r.Note == "" {
+		r.Note = other.Note
+	}
+	r.normalize()
+}
+
 func (r *Report) normalize() {
 	sort.SliceStable(r.Diagnostics, func(i, j int) bool {
 		a, b := r.Diagnostics[i], r.Diagnostics[j]

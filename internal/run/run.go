@@ -84,6 +84,17 @@ type Session struct {
 	parsed bool
 }
 
+// ShellArgs returns the executable and arguments that run a command line the
+// same way Start does. A checker that must not stream output can use it
+// without re-implementing the Unix/Windows shell split.
+func ShellArgs(command string) (string, []string) {
+	cmd := shellCommand(command)
+	if len(cmd.Args) == 0 {
+		return cmd.Path, nil
+	}
+	return cmd.Path, cmd.Args[1:]
+}
+
 // Start launches task in dir. The shell is the platform's (sh -c on Unix,
 // cmd /c on Windows), the same split the model's RUN tool uses. An empty
 // command is refused here rather than handed to the shell.

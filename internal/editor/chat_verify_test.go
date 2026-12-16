@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"dmed/internal/ai"
+	"dmed/internal/run"
 	"dmed/internal/verify"
 )
 
@@ -231,6 +232,65 @@ func TestChatStopCancelsTheSelfCheck(t *testing.T) {
 	case <-ctx.Done():
 	default:
 		t.Fatal("stop must cancel the running check")
+	}
+}
+
+func TestSelfCheckRerunsFailedTestsAgainstTheProposal(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "a.go"), "package a\n")
+	m := selfCheckHarness(t, dir)
+	m.runSnap = run.Snapshot{
+		Task: run.Task{Name: "test", Command: "go test ./..."},
+		Exit: 1,
+		Tests: run.TestRun{Results: []run.TestResult{
+			{Name: "TestFoo", Status: run.TestFailed, File: "a_test.go", Line: 12, Message: "got 1, want 2"},
+		}},
+	}
+	m.verifyProposal = func(context.Context, string, []verify.Change) verify.Report {
+		return verify.Report{Checked: 1}
+	}
+	called := false
+	m.verifyTests = func(_ context.Context, _, command string, _ []verify.Change, failed []string) verify.Report {
+		called = true
+		if command != "go test ./..." || len(failed) != 1 || failed[0] != "TestFoo" {
+			t.Fatalf("test rerun = %q %v", command, failed)
+		}
+		return verify.Report{Diagnostics: []verify.Diagnostic{{
+			Path: filepath.Join(dir, "a_test.go"), Line: 12, Message: "got 1, want 2",
+		}}}
+	}
+
+	cmd := editChange(t, &m, "a.go", "package a\n\nfunc A() {}\n")
+	msg := runVerifyCmd(t, cmd)
+	if !called {
+		t.Fatal("a clean compile with a failed test on screen must rerun it")
+	}
+	if len(msg.report.Diagnostics) != 1 || msg.report.Diagnostics[0].Line != 12 {
+		t.Fatalf("report = %+v", msg.report)
+	}
+}
+
+func TestSelfCheckDoesNotRewriteAFilteredTestCommand(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "a.go"), "package a\n")
+	m := selfCheckHarness(t, dir)
+	m.runSnap = run.Snapshot{
+		Task:  run.Task{Name: "test", Command: "go test -run Foo ./..."},
+		Exit:  1,
+		Tests: run.TestRun{Results: []run.TestResult{{Name: "TestFoo", Status: run.TestFailed}}},
+	}
+	m.verifyProposal = func(context.Context, string, []verify.Change) verify.Report {
+		return verify.Report{Checked: 1}
+	}
+	called := false
+	m.verifyTests = func(context.Context, string, string, []verify.Change, []string) verify.Report {
+		called = true
+		return verify.Report{}
+	}
+	cmd := editChange(t, &m, "a.go", "package a\n\nfunc A() {}\n")
+	_ = runVerifyCmd(t, cmd)
+	if called {
+		t.Fatal("a command the human filtered must not be rewritten")
 	}
 }
 

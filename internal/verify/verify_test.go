@@ -27,6 +27,60 @@ func goModule(t *testing.T, dir string) {
 	writeFile(t, dir, "go.mod", "module probe\n\ngo 1.21\n")
 }
 
+func TestCheckTestsNarrowsAndMapsFailures(t *testing.T) {
+	root := t.TempDir()
+	goModule(t, root)
+	test := writeFile(t, root, "a_test.go", "package probe\n\nfunc TestFoo(t *testing.T) {}\n")
+
+	var gotArgs []string
+	out := "--- FAIL: TestFoo (0.00s)\n    a_test.go:12: got 1, want 2\nFAIL\tprobe\t0.01s\n"
+	rep := CheckTests(context.Background(), root, "go test ./...",
+		[]Change{{Path: test, New: "package probe\n"}}, []string{"TestFoo"}, Options{
+			Run: func(_ context.Context, _, _ string, args ...string) (string, error) {
+				gotArgs = args
+				return out, nil
+			},
+		})
+	joined := strings.Join(gotArgs, " ")
+	if !strings.Contains(joined, "-run") || !strings.Contains(joined, "-overlay=") {
+		t.Fatalf("the rerun must narrow and use the overlay: %v", gotArgs)
+	}
+	if len(rep.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, note %q", rep.Diagnostics, rep.Note)
+	}
+	d := rep.Diagnostics[0]
+	if d.Path != test || d.Line != 12 || !strings.Contains(d.Message, "got 1, want 2") {
+		t.Fatalf("diagnostic = %+v, want %s line 12", d, test)
+	}
+	disk, _ := os.ReadFile(test)
+	if !strings.Contains(string(disk), "TestFoo") {
+		t.Fatalf("the rerun changed the working tree: %q", disk)
+	}
+}
+
+func TestCheckTestsRefusesAFilteredCommand(t *testing.T) {
+	called := false
+	rep := CheckTests(context.Background(), t.TempDir(), "go test -run Foo ./...", nil, []string{"Foo"}, Options{
+		Run: func(context.Context, string, string, ...string) (string, error) {
+			called = true
+			return "", nil
+		},
+	})
+	if called {
+		t.Fatal("a command the human already filtered must not be rewritten")
+	}
+	if !strings.Contains(rep.Note, "not a plain go test") {
+		t.Fatalf("note = %q", rep.Note)
+	}
+}
+
+func TestCheckTestsWithoutFailuresSaysSo(t *testing.T) {
+	rep := CheckTests(context.Background(), t.TempDir(), "go test ./...", nil, nil, Options{})
+	if !strings.Contains(rep.Note, "no plain Go test") {
+		t.Fatalf("note = %q", rep.Note)
+	}
+}
+
 func TestCheckReportsSyntaxError(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "main.go")
