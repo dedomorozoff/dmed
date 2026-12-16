@@ -353,6 +353,30 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "sqlite.table-prev", chords: []string{"shift+tab"}},
 		{act: "sqlite.schema", chords: []string{"s"}},
 	},
+	// The CSV/TSV/JSONL grid: read-only, so no edit or filter commands.
+	"table": {
+		{act: "table.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "table.up", chords: []string{"up", "k"}},
+		{act: "table.down", chords: []string{"down", "j"}},
+		{act: "table.left", chords: []string{"left", "h"}},
+		{act: "table.right", chords: []string{"right", "l"}},
+		{act: "table.page-up", chords: []string{"pgup"}},
+		{act: "table.page-down", chords: []string{"pgdown"}},
+		{act: "table.top", chords: []string{"home", "g"}},
+		{act: "table.bottom", chords: []string{"end", "G"}},
+	},
+	// The hex viewer: read-only window into a binary file.
+	"hex": {
+		{act: "hex.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "hex.up", chords: []string{"up", "k"}},
+		{act: "hex.down", chords: []string{"down", "j"}},
+		{act: "hex.left", chords: []string{"left", "h"}},
+		{act: "hex.right", chords: []string{"right", "l"}},
+		{act: "hex.page-up", chords: []string{"pgup"}},
+		{act: "hex.page-down", chords: []string{"pgdown"}},
+		{act: "hex.top", chords: []string{"home", "g"}},
+		{act: "hex.bottom", chords: []string{"end", "G"}},
+	},
 	// park-ask
 	// park-mode
 	"park-mode": {

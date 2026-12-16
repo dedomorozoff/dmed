@@ -22,6 +22,7 @@ import (
 	"dmed/internal/dap"
 	"dmed/internal/debug"
 	"dmed/internal/events"
+	"dmed/internal/hexview"
 	"dmed/internal/i18n"
 	"dmed/internal/lsp"
 	"dmed/internal/mcp"
@@ -32,6 +33,7 @@ import (
 	"dmed/internal/session"
 	"dmed/internal/sqlitedb"
 	"dmed/internal/syntax"
+	"dmed/internal/tableview"
 	"dmed/internal/todo"
 	"dmed/internal/update"
 	"dmed/internal/vcs"
@@ -635,6 +637,34 @@ type Model struct {
 	sqlSchema     bool         // DDL view shown instead of the grid
 	sqlSchemaOffY int
 	sqlSchemaText string
+
+	// Table browser (CSV/TSV/JSONL): a full-screen read-only grid over a
+	// paged file, opened from the file's extension. The reader keeps a sparse
+	// byte index instead of loading the file, so only one page is in memory.
+	tblOpen   bool
+	tblPath   string
+	tblReader *tableview.Reader
+	tblCols   []string
+	tblRows   []tableview.Row
+	tblOff    int // first data row of the loaded page
+	tblOffY   int // first loaded row visible in the viewport
+	tblRow    int // cursor row within the page
+	tblCol    int // cursor column
+	tblOffX   int // horizontal scroll in characters
+	tblTotal  int // -1 until the file has been counted
+	tblErr    string
+
+	// Hex viewer (read-only): a window into a binary file, read with ReadAt so
+	// opening a blob costs one stat and one page, not a whole-file load.
+	hexOpen   bool
+	hexPath   string
+	hexReader *hexview.Reader
+	hexRows   [][]byte
+	hexOff    int64 // byte offset of the first visible row
+	hexRow    int   // cursor row in the loaded window
+	hexCol    int   // cursor byte within the row
+	hexPerRow int
+	hexErr    string
 
 	// Bottom terminal panel (real PTY + ANSI screen state)
 	termOpen     bool

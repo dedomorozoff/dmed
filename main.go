@@ -72,6 +72,7 @@ func main() {
 			fmt.Println("       dmed --dump-tokens  print the syntax token names a [theme] rule may name")
 			fmt.Println("       dmed --exec \"<script>\" [dir | files...]  drive the editor from a script and exit")
 			fmt.Println("       dmed --exec-file <path> [dir | files...]  the same, with the script read from a file")
+			fmt.Println("       dmed --listen [host:port] [dir | files...]  keep the editor running and serve scripts over TCP (default 127.0.0.1:0)")
 			fmt.Println("       dmed doctor       report terminal, LSP, DAP and AI support on this machine")
 			return
 		case "--dump-keys":
@@ -107,6 +108,19 @@ func main() {
 				src = string(b)
 			}
 			runExec(src, os.Args[3:])
+			return
+		case "--listen":
+			// The interactive half of --exec: one persistent editor, one
+			// script per connection, the screen streamed back after each.
+			addr := ""
+			args := os.Args[2:]
+			if len(args) > 0 {
+				if a := execscript.ListenAddr(args[0]); a != "" {
+					addr = a
+					args = args[1:]
+				}
+			}
+			runListen(addr, args)
 			return
 		case "doctor":
 			runDoctor()
@@ -146,6 +160,20 @@ func runExec(src string, args []string) {
 	}
 	if err := execscript.Run(steps, execscript.Options{Args: args, Out: os.Stdout, Err: os.Stderr}); err != nil {
 		fmt.Fprintf(os.Stderr, "dmed --exec: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// runListen keeps one editor running in a pty and serves scripts over a
+// loopback TCP socket until the editor exits. The first line on stdout names
+// the address the kernel assigned, which is how a caller finds an ephemeral
+// port: `dmed: listening on 127.0.0.1:43117`.
+func runListen(addr string, args []string) {
+	err := execscript.Listen(execscript.Options{Args: args, Out: os.Stdout, Err: os.Stderr}, addr, func(got string) {
+		fmt.Printf("dmed: listening on %s\n", got)
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dmed --listen: %v\n", err)
 		os.Exit(1)
 	}
 }

@@ -206,7 +206,7 @@ func (m Model) pluginStoreExtraRows() int {
 func (m Model) contextBottomExtraRows() int {
 	switch {
 	case m.diffViewOpen,
-		m.sqlOpen,
+		m.sqlOpen, m.tblOpen, m.hexOpen,
 		m.aiReviewMode, m.agentReviewMode, m.chatReviewMode, m.projReplReview, m.agentPrompt,
 		m.askReq != nil,
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
@@ -246,6 +246,10 @@ func (m Model) viewHeight() int {
 func (m Model) contextBottomRow() string {
 	if m.diffViewOpen {
 		return m.diffBottom()
+	} else if m.tblOpen {
+		return m.tableBottom()
+	} else if m.hexOpen {
+		return m.hexBottom()
 	} else if m.sqlOpen {
 		switch {
 		case m.sqlEdit != nil:
@@ -349,6 +353,10 @@ func (m Model) View() tea.View {
 		rows = append(rows, m.diffViewRows(h)...)
 	} else if m.sqlOpen {
 		rows = append(rows, m.sqliteViewRows(h)...)
+	} else if m.tblOpen {
+		rows = append(rows, m.tableViewRows(h)...)
+	} else if m.hexOpen {
+		rows = append(rows, m.hexViewRows(h)...)
 	} else if m.gitOpen && (m.gitMode == gitModeStatus || m.gitMode == gitModeLog) && len(m.diffRows) > 0 {
 		// Inline diff preview: show side-by-side diff of selected file/commit
 		// in the editor area while the git panel is open.
@@ -3372,7 +3380,7 @@ func (m Model) statusBar() string {
 		}
 	}
 	hint := ""
-	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
+	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.sqlOpen && !m.tblOpen && !m.hexOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
 		hint = m.t("")
 		// A Markdown tab shown as source carries its own affordance: the file is
 		// prose displayed as bytes, and the chord that renders it belongs beside

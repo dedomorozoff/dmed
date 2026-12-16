@@ -89,6 +89,8 @@ into is exactly where you cannot `apt install` a toolchain.
 ### Databases & Pictures
 
 - **SQLite browser**: a `.sqlite`/`.db` file (magic-header checked, so a text-only `.db` stays a text tab) opens a paged table browser — substring filter over every column (`/`), sorting (`o`), the CREATE statement (`s`), immediate cell editing (`Enter`, empty = NULL), row insert (`Ctrl+N`)/delete (`Ctrl+D`). Views and `WITHOUT ROWID` tables open read-only.
+- **Table viewer**: `.csv`, `.tsv`, `.jsonl` and `.ndjson` open as a read-only paged grid — quoted CSV fields and CR/LF are parsed, JSONL's first records define the columns and an object with other keys keeps its raw line in the grid. The reader seeks through a sparse byte index instead of loading the file, so a 2 GB dump opens as fast as a small one; arrows move, PgUp/PgDn page, Home/End jump, `End` counts the rows once on demand, `Esc` closes.
+- **Hex viewer**: a file that is not plausible text opens as a read-only offset/hex/ASCII grid instead of showing mojibake or being refused. `ReadAt` loads one screenful, so opening a large blob costs one stat and one page; arrows move byte by byte, PgUp/PgDn page, Home/End jump, `Esc` closes. Editing a byte is deliberately left for later — it will have to become a `Change` and pass diff review, not become a second write path.
 - **ASCII picture preview**: png/jpg/jpeg/gif/bmp render as half-block art with the terminal's colour profile (graceful ANSI/ASCII fallback), GIFs animate, tall pictures scroll (wheel included), tabs are read-only, the watcher re-decodes changes.
 
 ### Developer Tools
@@ -156,6 +158,7 @@ dmed doctor                    # terminal, LSP, DAP and AI support on this machi
 dmed --dump-keys md            # the key cheat sheet the editor shows (md|roff|actions)
 dmed --dump-tokens             # the syntax token names a [theme] rule may name
 dmed --exec "key ctrl+p; ..."  # drive the editor from a script and exit
+dmed --listen [host:port]      # keep one editor running, serve scripts over TCP
 ```
 
 Open a file (`Ctrl+O` fuzzy finder or `Ctrl+T`), edit, `Ctrl+S` to save. `Ctrl+G` for git, `Alt+T` for the terminal, `Alt+A` for AI, `Ctrl+P` for everything else.
@@ -188,6 +191,34 @@ multi-key `alt+…`, an unknown name — is refused at parse time, before an
 editor starts, rather than sent as a guess. `dmed --exec-file script.txt`
 reads the same script from a file; `dmed --dump-keys actions` prints the
 command names `exec` accepts.
+
+### Driving a live editor
+
+`dmed --listen [host:port] [dir | files...]` keeps one editor running in a
+pseudo-terminal and accepts one script per TCP connection. It binds loopback
+(`127.0.0.1:0`, an ephemeral port) unless an address is given; the first line on
+stdout is `dmed: listening on <addr>`, so a caller can find the port. A
+non-loopback bind is allowed but warned about on stderr, because any script
+that can drive the editor can read what is on screen.
+
+Send a script and half-close the write side (EOF ends the request — no escaping
+for semicolons or multi-line text). The reply is one status line followed by
+the painted frame; a connection without a script is just a snapshot:
+
+```
+ok
+<screen>
+```
+
+An invalid script answers `error: …` with the frame and leaves the editor
+running for the next connection. Requests are served one at a time against the
+same editor, so the next script can be chosen from the frame just received. A
+`quit` step (or anything else that exits the editor) ends the listener too.
+A local client in one line:
+
+```sh
+printf 'type "X"\nexec "File: Save"\n' | nc 127.0.0.1 43117
+```
 
 ## Keybindings
 
@@ -511,6 +542,8 @@ internal/doctor/     the `dmed doctor` report (testable probes, text output)
 internal/dap/        DAP client (framing, stdio/reverse launchers)
 internal/dbgp/       DBGp client for Xdebug (PHP): NUL-framed XML protocol
 internal/sqlitedb/   TUI-free SQLite data layer (modernc.org/sqlite, pure Go)
+internal/tableview/  TUI-free paged CSV/TSV/JSONL reader with a sparse index
+internal/hexview/    TUI-free ReadAt window behind the binary hex viewer
 internal/imgprev/    TUI-free ASCII terminal preview of images
 internal/plugin/     Lua plugin framework (gopher-lua)
 internal/bundled/    embedded official plugins for the plugin store
@@ -527,7 +560,7 @@ internal/terminal/   persistent built-in terminal (ConPTY/PTY + ANSI)
 internal/ptyterm/    low-level pty plumbing behind the terminal
 internal/keyseq/     binding name -> the bytes a terminal sends for it
 internal/openpath/   the file[:line[:col]] argument form, one parse
-internal/execscript/ the dmed --exec script: parser, pty driver, screenshots
+internal/execscript/ --exec/--listen scripts: parser, pty driver, screenshots
 internal/mcp/        MCP client (stdio JSON-RPC) for external tool servers
 internal/run/        project tasks: detect, stream, stop, file:line parsing
 internal/debug/      panic-capture reporting for background goroutines

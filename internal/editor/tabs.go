@@ -7,16 +7,36 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"dmed/internal/buffer"
+	"dmed/internal/tableview"
 )
 
 func (m *Model) openPath(rawPath string) {
 	path := normalizePath(m.baseDir(), rawPath)
+	// A table dump opens as a paged grid before anything reads it as text.
+	// The extension is only the cheap question; tableview.Open is the real one
+	// and a failure falls through to the ordinary text tab with the reason
+	// left on the status line.
+	if _, ok := tableview.Detect(path); ok {
+		if err := m.tryOpenTable(path); err == nil {
+			m.msg = m.t("msg.table_opened", filepath.Base(path))
+			return
+		} else if _, statErr := os.Stat(path); statErr == nil {
+			m.msg = m.t("msg.table_failed", err.Error())
+		}
+	}
 	// Refuse to load obvious binary/non-text files as text buffers: rendering
 	// them as text corrupts the UI. Images and SQLite files have their own
 	// dedicated open paths below.
 	if !looksLikeImage(path) && !sqlitePathCandidate(path) {
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 			if !isPlausibleText(path) {
+				// A blob is not "unsupported" any more: the byte grid is the
+				// honest way to look at it. ReadAt keeps that cheap even for
+				// a file far larger than memory.
+				if hexErr := m.tryOpenHex(path); hexErr == nil {
+					m.msg = m.t("msg.hex_opened", filepath.Base(path))
+					return
+				}
 				m.msg = "binary file not supported"
 				return
 			}

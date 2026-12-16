@@ -455,6 +455,13 @@ func (m Model) sqlGridRow(rowIdx int) string {
 // sqlPaintSegs flattens styled segments into one printable line clipped to
 // the content window [sqlOffX, sqlOffX+width).
 func (m Model) sqlPaintSegs(segs []sqlSeg) string {
+	return paintSegs(segs, m.sqlOffX, m.width)
+}
+
+// paintSegs flattens styled grid runs into a printable line clipped to the
+// visible window. The SQLite browser and the CSV/TSV/JSONL viewer share it, so
+// a horizontal scroll means the same thing in both grids.
+func paintSegs(segs []sqlSeg, offX, width int) string {
 	type styledRune struct {
 		r rune
 		k int
@@ -465,13 +472,19 @@ func (m Model) sqlPaintSegs(segs []sqlSeg) string {
 			rs = append(rs, styledRune{r: r, k: seg.kind})
 		}
 	}
-	lo := m.sqlOffX
+	lo := offX
+	if lo < 0 {
+		lo = 0
+	}
 	if lo > len(rs) {
 		lo = len(rs)
 	}
-	hi := m.sqlOffX + m.width
+	hi := offX + width
 	if hi > len(rs) {
 		hi = len(rs)
+	}
+	if hi < lo {
+		hi = lo
 	}
 	rs = rs[lo:hi]
 	var b strings.Builder

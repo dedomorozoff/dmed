@@ -10,6 +10,7 @@ import (
 
 	"github.com/hinshun/vt10x"
 
+	"dmed/internal/debug"
 	"dmed/internal/keyseq"
 	"dmed/internal/ptyterm"
 )
@@ -49,6 +50,36 @@ func Run(steps []Step, o Options) error {
 	if len(steps) == 0 {
 		return fmt.Errorf("the script has no steps")
 	}
+	if err := normalizeOptions(&o); err != nil {
+		return err
+	}
+	s, err := startSession(o)
+	if err != nil {
+		return err
+	}
+	for _, step := range steps {
+		if err := s.alive(step); err != nil {
+			_ = s.term.Close()
+			return err
+		}
+		if err := s.do(step); err != nil {
+			// The frame is read before the pty is closed: a close lets the
+			// editor leave the alternate screen, and the screen this error
+			// is about would be gone.
+			frame := block(s.screen())
+			_ = s.term.Close()
+			return fmt.Errorf("line %d (%s): %w\n%s", step.Line, step.Op, err, frame)
+		}
+		if step.Op == OpQuit {
+			return nil
+		}
+	}
+	return s.quit()
+}
+
+// normalizeOptions fills the defaults a scripted session needs: the binary to
+// run, the output writers and the window size.
+func normalizeOptions(o *Options) error {
 	if o.Binary == "" {
 		exe, err := os.Executable()
 		if err != nil {
@@ -68,13 +99,19 @@ func Run(steps []Step, o Options) error {
 	if o.Rows <= 0 {
 		o.Rows = 30
 	}
+	return nil
+}
 
+// startSession spawns the editor in a pty, starts the reader and the waiter,
+// and waits for its first settled frame. Both --exec and --listen share it: the
+// only difference between the two is who decides the next step.
+func startSession(o Options) (*session, error) {
 	term, err := ptyterm.Start(ptyterm.Options{
 		Command: o.Binary, Args: o.Args, Dir: o.Dir, Env: o.Env,
 		Width: o.Cols, Height: o.Rows,
 	})
 	if err != nil {
-		return fmt.Errorf("start dmed in a pty: %w", err)
+		return nil, fmt.Errorf("start dmed in a pty: %w", err)
 	}
 	s := &session{
 		term:   term,
@@ -83,31 +120,13 @@ func Run(steps []Step, o Options) error {
 		errOut: o.Err,
 		done:   make(chan struct{}),
 	}
-	go s.read()
-	go s.wait()
-
+	go debug.CapturePanicReport(s.read)
+	go debug.CapturePanicReport(s.wait)
 	if err := s.waitReady(); err != nil {
 		_ = term.Close()
-		return err
+		return nil, err
 	}
-	for _, step := range steps {
-		if err := s.alive(step); err != nil {
-			_ = term.Close()
-			return err
-		}
-		if err := s.do(step); err != nil {
-			// The frame is read before the pty is closed: a close lets the
-			// editor leave the alternate screen, and the screen this error
-			// is about would be gone.
-			frame := block(s.screen())
-			_ = term.Close()
-			return fmt.Errorf("line %d (%s): %w\n%s", step.Line, step.Op, err, frame)
-		}
-		if step.Op == OpQuit {
-			return nil
-		}
-	}
-	return s.quit()
+	return s, nil
 }
 
 // session is one editor in a pty with a virtual screen beside it.
@@ -120,6 +139,10 @@ type session struct {
 	mu       sync.Mutex
 	lastByte time.Time
 	lastSent time.Time
+	// screenMu guards the virtual screen: the reader writes child output into
+	// it from its own goroutine while the driver reads frames to decide the
+	// next step. Both --exec and --listen share that shape.
+	screenMu sync.Mutex
 
 	// win32 follows the input mode the editor asked its terminal for. dmed
 	// switches it on at startup, so from the first frame most chords travel as
@@ -142,7 +165,9 @@ func (s *session) read() {
 			s.win32.Scan(buf[:n])
 			s.record = s.win32.Enabled()
 			s.mu.Unlock()
+			s.screenMu.Lock()
 			_, _ = s.vt.Write(buf[:n])
+			s.screenMu.Unlock()
 		}
 		if err != nil {
 			return
@@ -169,7 +194,10 @@ func (s *session) exited() bool {
 // dropped: lipgloss pads a style to the full width, and the padding is not
 // content.
 func (s *session) screen() []string {
-	lines := strings.Split(s.vt.String(), "\n")
+	s.screenMu.Lock()
+	frame := s.vt.String()
+	s.screenMu.Unlock()
+	lines := strings.Split(frame, "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRight(l, " \t")
 	}

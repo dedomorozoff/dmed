@@ -454,7 +454,7 @@ func (m Model) overlayChatTooltip(rows []string) []string {
 		return rows
 	}
 	switch {
-	case m.diffViewOpen, m.sqlOpen, m.aiReviewMode, m.aiFixReviewMode, m.agentReviewMode,
+	case m.diffViewOpen, m.sqlOpen, m.tblOpen, m.hexOpen, m.aiReviewMode, m.aiFixReviewMode, m.agentReviewMode,
 		m.chatReviewMode, m.projReplReview, m.conflictOpen, m.aiConsentOpen, m.aiCfgOpen, m.dapCfgOpen, m.themeCfgOpen, m.helpOpen:
 		return rows
 	}

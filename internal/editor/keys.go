@@ -1228,6 +1228,12 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.sqlOpen {
 		return m.handleSqlite(s, msg), true
 	}
+	if m.tblOpen {
+		return m.handleTable(s, msg), true
+	}
+	if m.hexOpen {
+		return m.handleHex(s, msg), true
+	}
 	if m.agentReviewMode {
 		return m.handleAgentReview(s, msg), true
 	}

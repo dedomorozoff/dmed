@@ -25,6 +25,10 @@
 .Nm
 .Ic --exec-file Ar path
 .Op Ar file ...
+.Nm
+.Ic --listen
+.Op Ar host:port
+.Op Ar file ...
 .Sh DESCRIPTION
 .Nm
 is a terminal-native code editor with AI agents as first-class participants.
@@ -48,6 +52,31 @@ within that directory.
 If no arguments are given,
 .Nm
 opens an empty buffer.
+.Pp
+A
+.Pa .csv ,
+.Pa .tsv ,
+.Pa .jsonl
+or
+.Pa .ndjson
+file opens as a read-only, paged table grid instead of a text buffer.
+Quoted fields are parsed; for JSONL the first records define the columns and
+a later object with other keys keeps its raw line.
+The file is never loaded whole: a sparse byte index lets the viewer seek to a
+page, so a large dump opens as fast as a small one.
+The arrow keys move between cells, PgUp/PgDn change page, Home jumps to the
+first row, End counts the rows once and jumps to the last, and Esc closes the
+grid.
+.Pp
+A file that is not plausible text opens as a read-only hexadecimal grid:
+an offset column, the bytes, and an ASCII gutter.
+The bytes are read with one page at a time, so opening a large blob does not
+load it into memory.
+The arrow keys move byte by byte (wrapping between rows), PgUp/PgDn change
+page, Home jumps to the start, End puts the last byte at the bottom of the
+window, and Esc closes the grid.
+The viewer is read-only: editing a byte, when it lands, still has to become a
+reviewed change.
 .Pp
 With the
 .Ic setup-ai
@@ -105,6 +134,15 @@ script drives the editor the shell would have opened.
 Read the script from
 .Ar path .
 The same grammar, for a script too long to quote in a shell.
+.It Fl -listen Op Ar host:port
+Keep one editor running in a pseudo-terminal and serve one script per TCP
+connection until the editor exits.
+The default address is
+.Sy 127.0.0.1:0 ,
+an ephemeral loopback port; the assigned address is printed as the first line
+of standard output.
+A non-loopback address is warned about on standard error, since a script can
+read the screen as well as drive it.
 .El
 .Sh SCRIPTED DRIVING
 .Nm
@@ -153,6 +191,23 @@ A buffer with unsaved changes is closed, not saved.
 A step that cannot be performed stops the script and prints the frame it was
 reading: the following steps were written against a screen that does not exist,
 and a half-run script that reports success is worse than one that refuses.
+.Ss Live sessions
+.Ic --listen
+uses the same steps against one editor that stays alive between connections.
+A client sends a script and half-closes its write side; EOF ends the request,
+so semicolons and newlines in the script need no escaping.
+The reply is one status line followed by the visible frame:
+.Sy ok
+or
+.Sy error: ... ,
+and an empty script answers
+.Sy ok
+with a snapshot of the current screen.
+One request is served at a time, so a caller can choose the next script from
+the frame just received; a bad script is answered and the editor survives it.
+A
+.Sy quit
+step, or anything else that exits the editor, ends the listener.
 .Sh KEYBINDINGS
 These chords are the defaults.
 Each one is an action with a name, so

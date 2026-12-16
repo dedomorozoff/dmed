@@ -585,6 +585,21 @@ The code is split into focused internal packages:
   action); views and WITHOUT ROWID tables are read-only (no rowid address).
   A `.db`/`.sqlite` extension only earns the magic peek in `openPath`: the
   header decides.
+- `internal/tableview/` — TUI-free paged reader for CSV/TSV/JSONL dumps: open
+  samples only the header (a bounded first-records peek for JSONL), then a page
+  seeks to the nearest byte checkpoint and scans forward. A sparse index of one
+  offset per 512 records is what keeps a 2 GB dump opening as fast as a 2 KB one;
+  the whole file is never materialized. Quoted fields are parsed, and a JSONL
+  object with keys outside the discovered shape keeps its raw line rather than
+  being guessed into columns. The editor's `table_view.go` reuses the SQLite
+  grid painter and shared status row, and is read-only by construction — a
+  table grid must not become a second way to write a file behind review.
+- `internal/hexview/` — TUI-free `ReadAt` window behind the binary hex viewer:
+  open is one `Stat` plus one page read, so a blob never loads whole. The
+  editor's `hex_view.go` paints offsets, bytes and an ASCII gutter from that
+  window; arrows walk bytes and wrap rows, paging seeks to an absolute row and
+  End shows the last screen. It is read-only by construction — a byte edit
+  would have to become a `Change` and pass diff review before it can write.
 - `internal/imgprev/` — TUI-free ASCII terminal preview of images (no TUI
   imports): decodes png/jpeg/gif, renders half-blocks (`▀`, two pixels per
   cell, box-average samples, terminal colour profile via charmbracelet, ASCII
@@ -722,10 +737,17 @@ The code is split into focused internal packages:
   see `internal/keyseq` above; without that, arrows and F-keys are typed into
   the buffer instead of being pressed. A failed step prints the frame it was
   reading — write the error before closing the pty, or the frame is gone with
-  the alternate screen.
+  the alternate screen. `--listen` reuses the same session and step runner for
+  one persistent editor: a script per TCP connection framed by the client's
+  half-close, a status line plus the painted frame as the reply, and an empty
+  script as a snapshot. It binds loopback by default and warns on a non-loopback
+  address; requests are serial so the next script can be chosen from the frame
+  just read, and a bad script is an answer rather than the end of the editor.
+  The virtual screen is guarded by its own mutex because the reader writes it
+  while the driver reads frames.
 - `main.go` — CLI entry only (`dmed [dir | files... | file:line[:col]]`, `-h`,
-  `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `setup-ai`,
-  `update`).
+  `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `--listen`,
+  `setup-ai`, `update`).
 - `internal/openpath/` — the one parse of `file[:line[:col]]`, TUI-free so both
   the CLI argument and a clicked `path:line` row can lean on it. It reads from
   the right and only a colon followed by a positive number is a position, which
@@ -894,7 +916,10 @@ editor" are all asserted on frames and files rather than on model internals.
 `dmed --exec` is that transport offered as an interface: the same pty, the same
 frame, driven by a script an agent can write (`internal/execscript`). It is how
 a caller outside the module presses a chord and reads the screen; the harness
-stays the way the module asserts on its own binary.
+stays the way the module asserts on its own binary. `dmed --listen` is the
+interactive twin: one editor, one script per connection, and the frame returned
+before the caller decides the next step (`tests/tui/listen_test.go` drives it
+against the built binary).
 
 Two cheaper layers sit around that harness, and they cover what neither a pty
 nor a unit test states well. `internal/editor/golden_test.go` drives `Update`

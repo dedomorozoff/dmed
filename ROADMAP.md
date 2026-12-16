@@ -1333,33 +1333,47 @@ point of writing them down is not to plan the same work twice.
       `tests/tui` still drives a pty from Go for its own assertions. The command
       names already existed (`--dump-keys actions`), so a script names a
       command, not a keystroke.
-- [ ] **`dmed --listen`** — the other half of the scripted driver: an editor
-      that keeps running and accepts a script over a socket, so a caller can
-      look at the screen between steps and decide what to type next. `--exec`
-      is the batch form and covers the "open, press, assert" case; a listener
-      needs a framing, a port story and a lifetime that survives the request.
+- [x] **`dmed --listen`** — done 2026-12-16. The interactive half of the scripted
+      driver: one editor stays in a pty and serves one script per TCP connection,
+      sharing `--exec`'s grammar, pty session and frame. EOF (client half-close)
+      frames a request; the reply is `ok` or `error: …` plus the painted screen,
+      and an empty script is a snapshot. The default bind is `127.0.0.1:0` with
+      the assigned address printed on stdout; a non-loopback bind is warned
+      about. Requests are serial and a bad one leaves the editor alive; a
+      `quit` step ends both the editor and the listener.
 
 ### Phase 3 — the bare server
 
 - [ ] **`dmed ssh user@host`** — detect the remote OS/arch, upload the matching
       static binary if it is not there, launch it, and carry `.dmed.conf` and the
       AI settings over the session instead of writing secrets to the remote disk.
-- [ ] **Parquet, CSV/TSV and JSONL viewers** — a table where the SQLite browser's
-      grid already is: a header row, column widths, and paging over the *file*
-      rather than loading it. CSV/TSV is the cheap one (the quoted-field parser
-      and the grid exist); JSONL/ndjson flattens each object's keys into columns
-      and keeps a raw row for the objects that do not fit the shape; Parquet buys
-      the format a server-side dump is actually written in and costs one pure-Go
-      reader (parquet-go, no CGO — checked against the 8-platform cross build
-      before it lands). The reader is a pager, not a slice: a 2 GB dump has to
-      open in the same time as a 2 KB one, or the viewer is useless exactly where
-      it is needed.
-- [ ] **Hex viewer, then a byte editor** — offset, bytes and an ASCII gutter,
-      with the same paging, so a blob can be looked at on a machine that has no
-      `xxd` and no GUI. Read-only is the first half and the honest promise;
-      editing a byte comes later and through one write path: a byte change is a
+- [x] **CSV/TSV and JSONL viewers.** Done 2026-12-16: `internal/tableview` opens
+      a dump by seeking, not by loading it — one sparse byte index entry per 512
+      records, a bounded header sample for JSONL, and one page in memory. CSV
+      quoting and CR/LF are parsed, TSV uses tabs, and a JSONL object with keys
+      outside the discovered shape keeps its raw line in the grid instead of
+      being split into wrong cells. `internal/editor/table_view.go` reuses the
+      SQLite browser's grid painting and shared status row: arrows move,
+      PgUp/PgDn page, Home starts, End counts once on demand, Esc closes. The
+      reader is read-only by construction, so there is no second write path.
+- [ ] **Parquet viewer** — the remaining half of the table idea: the format a
+      server-side dump is actually written in, at the cost of one pure-Go reader
+      (parquet-go, no CGO — checked against the 8-platform cross build before it
+      lands). It must be the same pager as CSV/TSV/JSONL: a 2 GB dump opens in
+      the same time as a 2 KB one, or the viewer is useless exactly where it is
+      needed.
+- [x] **Hex viewer (read-only half).** Done 2026-12-16: a binary file opens as
+      an offset/hex/ASCII grid instead of being refused; `internal/hexview`
+      reads one window with `ReadAt`, so opening a blob is one stat and one
+      page. Arrows move byte by byte and wrap rows, PgUp/PgDn page, Home starts
+      and End puts the last byte at the bottom of the window, Esc closes. The
+      editor reuses the grid painter and shared status row, and nothing in the
+      view can write — the status line names the byte offset, not a text
+      position.
+- [ ] **Byte editing in the hex grid** — the second half and a new write path,
+      deliberately not shipped with the viewer. A byte change must become a
       `Change` with its `Orig`, applied atomically by `agent.Applier` and
-      reviewed in the diff view — a hex grid must not become a second way to
+      reviewed in the diff view; a hex grid must not become a second way to
       write files behind the review gate.
 - [ ] **journald and structured-log viewer** — `journalctl -o json` and a JSONL
       file read through one streaming parser: a level filter, a field filter and
@@ -1477,7 +1491,7 @@ What it has that we do not, and what each gap is worth:
 | LSP server stderr and state | status glyph, `lsp:<server>` output panel | the exit is reported on its own with the server's first stderr line; **LSP: Server Log** opens the tail in the text panel | took (2026-12-08) |
 | Search include/exclude globs | two glob fields beside the query | `g` opens `files:`/`skip:` fields in Find in Project | took (2026-12-08) |
 | Open at a position from the shell | `ttt file.go:42:5`, several folders, `--workspace` | `dmed file.go:42:5`; one root | took the `:line[:col]` (2026-12-08) |
-| Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `--exec` — the same verbs, batch only (`--listen` still open) | took the batch form |
+| Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `--exec` and `--listen`: one script per TCP connection, frame streamed back | took both (2026-12-07 / 2026-12-16) |
 | Fuzz harness | random keys/mouse/resize on a simulated screen, replayable seeds, Docker-gated | `make chaos`: seeded keys/mouse/resize/palette commands, replayable seed, no pty and no Docker | took (2026-12-08) |
 | Outline without a server | LSP symbols, Go/Markdown fallback | LSP symbols, built-in Go/Markdown fallback on `Ctrl+Alt+O` | took the fallback (2026-12-08) |
 | Plugin install from a git URL, per-capability approval | both | a store over one repo listing, no approval | take the install; the approval once a stranger's plugin is one keypress away |
@@ -1531,9 +1545,9 @@ What that says about our own list, in order of what waiting costs:
 
 1. **`--exec`/`--listen` is about us, not about ttt.** The pitch is that agents
    are first-class participants, and an agent could not open the editor, press a
-   chord, read the screen and assert. `--exec` answers the batch form (2026-12-07);
-   `--listen` is the interactive half, and `--dump-keys actions` already prints
-   the command names a script would use.
+   chord, read the screen and assert. `--exec` answers the batch form (2026-12-07),
+   `--listen` the interactive one (2026-12-16), and `--dump-keys actions`
+   prints the command names a script would use.
 2. **The LSP gaps are the cheapest parity.** Signature help, range formatting,
    format-on-save and inline squiggles each close a daily friction against a
    client that already has the plumbing.
