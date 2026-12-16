@@ -409,6 +409,9 @@ type Model struct {
 	helpOpen   bool
 	helpScroll int // help panel scroll offset (the list overflows small screens)
 
+	aiConsentOpen bool // first-run AI consent question (see ai_consent.go)
+	aiConsentSel  int
+
 	aiCfgOpen  bool
 	aiCfgField int
 	aiCfgEdit  bool

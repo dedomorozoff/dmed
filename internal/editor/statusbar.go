@@ -53,7 +53,7 @@ func (m Model) statusIconsVisible() bool {
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
 		m.aiReviewMode, m.aiFixReviewMode, m.agentReviewMode, m.chatReviewMode,
 		m.projReplReview,
-		m.agentPrompt, m.askReq != nil, m.treeConfirm != "", m.aiCfgOpen, m.helpOpen:
+		m.agentPrompt, m.askReq != nil, m.treeConfirm != "", m.aiCfgOpen, m.aiConsentOpen, m.helpOpen:
 		return false
 	case m.gitOpen:
 		// The git panel's lists and inline diff preview put their summary on the
@@ -355,6 +355,7 @@ func (m Model) paneStatusBar(paneIdx int) string {
 	if active {
 		left = statusHiStyle.Render(mark)
 	}
+	left += m.aiBoundaryMarker()
 
 	fill := m.paneTotalWidth(paneIdx) - lipgloss.Width(left) - lipgloss.Width(rightBar)
 	if fill < 0 {

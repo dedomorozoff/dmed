@@ -238,7 +238,7 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 
 	// Full-screen modes replace the buffer; their content is scrolled with
 	// the wheel. A click places the cursor only in the buffer.
-	if m.diffViewOpen || m.sqlOpen || m.aiReviewMode || m.agentReviewMode || m.chatReviewMode || m.projReplReview || m.conflictOpen || m.aiCfgOpen || m.helpOpen {
+	if m.diffViewOpen || m.sqlOpen || m.aiReviewMode || m.agentReviewMode || m.chatReviewMode || m.projReplReview || m.conflictOpen || m.aiConsentOpen || m.aiCfgOpen || m.helpOpen {
 		return nil
 	}
 
@@ -870,7 +870,7 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 	case m.helpOpen:
 		m.scrollHelp(dir)
 		return nil
-	case m.aiCfgOpen:
+	case m.aiConsentOpen, m.aiCfgOpen:
 		return nil
 	}
 

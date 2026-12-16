@@ -39,6 +39,7 @@ func run() (err error) {
 	model.ApplyTerminalCompat()
 	model.EnableLSPOnOpen()
 	model.Version = version
+	model.MaybeAskAIConsent()
 
 	// Enable Win32 input mode on terminals that support it (Windows Terminal / ConPTY),
 	// allowing bare modifier keys (like double Shift) to be reported as escape codes.

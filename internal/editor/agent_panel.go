@@ -50,6 +50,16 @@ func (m *Model) ensureAgent() tea.Cmd {
 	}
 
 	prov := m.aiProvider(m.cfg.AI.Model)
+	if prov != nil {
+		// The background runner and the sub-agents it spawns are a second
+		// door to the network: wrap the provider so the active data boundary
+		// is enforced there too, not only on the chat/inline/ghost paths.
+		prov = consentProvider{
+			inner:   prov,
+			allowed: func() bool { return m.cfg.AI.RequestAllowed() },
+			reason:  m.t("ai.consent_required"),
+		}
+	}
 
 	m.agentQueue = agent.NewQueue(m.bus)
 	m.agentRunner = agent.NewRunner(prov, m.agentQueue)

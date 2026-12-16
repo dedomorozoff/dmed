@@ -197,6 +197,9 @@ func (m *Model) ghostTrigger() tea.Cmd {
 	if m.ai == nil {
 		return nil
 	}
+	if m.aiConsentBlocked() {
+		return nil
+	}
 
 	// Cancel any in-flight ghost stream (e.g. from a newer window) so
 	// concurrent requests can't leak goroutines or mix stale deltas into the

@@ -360,7 +360,16 @@ The code is split into focused internal packages:
   capped at `hoverBudget` (half the terminal), the way every other docked panel
   does; before that the overflow went off the bottom of the screen and took the
   status bar with it),
-  `ai_settings.go`, `model_pick.go` ("AI: Switch Model…": a generation-stamped
+  `ai_settings.go`, `ai_consent.go` (first-run AI data boundary: on a fresh
+  install `main.go` calls `MaybeAskAIConsent`, which opens one mandatory
+  question — local / own key / public demo — before anything is sent. Stored
+  as `[ai] consent` via `config.WriteAIConsent`, enforced by
+  `AIConfig.EffectiveConsent`/`RequestAllowed` on every request path (chat,
+  inline, fix, ghost, model pick, the agent runner's `consentProvider`),
+  while an existing configured provider is its own answer. `DMED_AI_CONSENT`
+  skips the modal for scripted runs; the status bar keeps an `AI:LOCAL` /
+  `AI:CLOUD` chip visible; palette **AI: Data Boundary...** reopens it),
+  `model_pick.go` ("AI: Switch Model…": a generation-stamped
   provider list in the outline's panel shape; the pick lands on the chat model,
   `[ai] model` and the cached provider through the wizard's save, and a switch
   to the already-active model writes no file), `theme_picker.go` (the `[theme]` panel and `syntaxFor`: it rows

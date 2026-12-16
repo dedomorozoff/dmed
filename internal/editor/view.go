@@ -211,7 +211,7 @@ func (m Model) contextBottomExtraRows() int {
 		m.askReq != nil,
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
 		m.aiFixReviewMode, m.conflictOpen, m.treeConfirm != "", m.quitConfirm,
-		m.aiCfgOpen, m.promptSave, m.promptOpen,
+		m.aiConsentOpen, m.aiCfgOpen, m.promptSave, m.promptOpen,
 		m.searchOpen, m.gotoOpen, m.lspRenameOpen, m.lspAddOpen, m.lspInstallConfirm, m.hoverOpen, m.sigOpen:
 		return 1
 	case m.gitInputMode():
@@ -283,6 +283,8 @@ func (m Model) contextBottomRow() string {
 		return m.treeConfirmLine()
 	} else if m.quitConfirm {
 		return m.quitLine()
+	} else if m.aiConsentOpen {
+		return m.aiConsentBottom()
 	} else if m.aiCfgOpen {
 		if m.aiCfgEdit {
 			return m.aiCfgEditLine()
@@ -341,7 +343,9 @@ func (m Model) View() tea.View {
 	h := m.viewHeight()
 	rows := make([]string, 0, h+2)
 	rows = append(rows, m.tabBar())
-	if m.diffViewOpen {
+	if m.aiConsentOpen {
+		rows = append(rows, m.aiConsentPanel(h)...)
+	} else if m.diffViewOpen {
 		rows = append(rows, m.diffViewRows(h)...)
 	} else if m.sqlOpen {
 		rows = append(rows, m.sqliteViewRows(h)...)
@@ -3368,7 +3372,7 @@ func (m Model) statusBar() string {
 		}
 	}
 	hint := ""
-	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
+	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
 		hint = m.t("")
 		// A Markdown tab shown as source carries its own affordance: the file is
 		// prose displayed as bytes, and the chord that renders it belongs beside
@@ -3387,6 +3391,7 @@ func (m Model) statusBar() string {
 	// The active file name already lives in the tab bar, so the status line
 	// only carries the icon strip, the split marker and the git branch.
 	left := m.statusIconsString()
+	left += m.aiBoundaryMarker()
 	if m.layout != splitNone {
 		left += statusHiStyle.Render(fmt.Sprintf(" [%d] ", m.activePane+1))
 	}

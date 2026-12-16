@@ -561,6 +561,17 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "problems-input.apply", chords: []string{"enter"}},
 		{act: "problems-input.erase", chords: []string{"backspace"}},
 	},
+	// First-run AI consent: the mandatory question about where AI traffic may
+	// go. Escape is not declared: the question must be answered (Ctrl+C still
+	// quits through the global bindings).
+	"ai-consent": {
+		{act: "ai-consent.prev", chords: []string{"up", "k", "shift+tab"}},
+		{act: "ai-consent.next", chords: []string{"down", "j", "tab"}},
+		{act: "ai-consent.pick-local", chords: []string{"1"}},
+		{act: "ai-consent.pick-own", chords: []string{"2"}},
+		{act: "ai-consent.pick-demo", chords: []string{"3"}},
+		{act: "ai-consent.confirm", chords: []string{"enter"}},
+	},
 	// dap
 	"dap": {
 		{act: "dap.close", chords: []string{"esc"}, flags: protected},

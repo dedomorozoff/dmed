@@ -1257,11 +1257,21 @@ point of writing them down is not to plan the same work twice.
       three terminal encodings (Kitty key code, win32 bundled text, raw control
       byte) to prove the model normalizes them to one palette. `-update`
       rewrites the goldens; no new dependency.
-- [ ] **First-run AI consent.** Partly here: `free_fallback`, the `CLOUD`
-      badge the chat header shows while the keyless provider is in use, the
-      wizard's warning and `Unconfigured()`. Missing is the one question on
-      first launch (local / own key / public demo) and a boundary marker that
-      stays on the status bar, not just in the chat panel. Still open.
+- [x] **First-run AI consent.** Done 2026-12-16: a fresh install (no
+      provider, no key, no stored answer) opens one mandatory question before
+      anything is sent — **Local (Ollama)**, **My own provider and key** (opens
+      AI preferences), or **Public demo (Pollinations)**. The answer lives in
+      `[ai] consent` (`local|own|demo`, written by `config.WriteAIConsent` so
+      the wizard's `WriteAI` never touches it), `AIConfig.EffectiveConsent` /
+      `RequestAllowed` enforce it on every request path (chat, inline, ghost,
+      fix, model pick, the background agent runner and its sub-agents), and an
+      existing configured provider is accepted as its own answer (upgrade
+      inference) instead of asking again. `Esc` does not dismiss the question
+      (Ctrl+C quits); `DMED_AI_CONSENT=demo|local|own` skips it for scripted
+      runs (the TUI harness pins `demo`). A chip on the status bar keeps the
+      boundary visible outside the chat panel: `AI:LOCAL` / `AI:CLOUD`
+      (always `AI:CLOUD` during the keyless fallback), plus the palette
+      command **AI: Data Boundary...** to reopen the question.
 - [x] **Deterministic diff and undo.** `agent.Applier` validates every
       `Change.Orig` against the bytes on disk, refuses the whole series when one
       moved, applies all-or-nothing with rollback, and `undoLastAgentApply`

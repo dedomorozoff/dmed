@@ -95,6 +95,9 @@ func (m *Model) submitFixRequest() tea.Cmd {
 	if t == nil || m.ai == nil || m.chatModel == "" || m.aiFixBusy {
 		return nil
 	}
+	if m.aiConsentBlocked() {
+		return nil
+	}
 	m.aiFixInput = nil
 	m.aiFixBusy = true
 	m.msg = m.t("ai.fix_streaming")

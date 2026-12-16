@@ -107,7 +107,7 @@ into is exactly where you cannot `apt install` a toolchain.
 ### AI (second to the editor, wired to the same review gate)
 
 - **Chat** (`Alt+A`): streaming conversation with project context; **inline rewrite** (`Alt+I`) rolls a selected region through a model, **ghost suggestions** (`Alt+G`) autocomplete inside the editor. Keep typing while the answer streams — Enter queues the message (up to 8), the next turn starts by itself when this one ends, and the header shows how many are waiting; `Esc` stops the turn and drops the queue
-- **Works with zero setup**: no provider, no key, no account — a session falls back to a keyless public provider and says so (a `CLOUD` badge stays in the chat header). `free_fallback = false` keeps every request local; with a running Ollama the chat just works. The free tier answers one request at a time per IP, so its first-token budget is 120 s and a `429 "still answering the previous request"` is waited out instead of failing the turn; `response_timeout` overrides the wait, `Esc` cancels it
+- **Works with zero setup**: on first launch the editor asks once where AI requests may go — local (Ollama), your own provider and key, or the keyless public demo (Pollinations). Nothing is sent anywhere until you answer, and the boundary stays visible as an `AI:LOCAL` / `AI:CLOUD` chip on the status bar; `Ctrl+P → AI: Data Boundary...` changes it later. The demo answers one request at a time per IP, so its first-token budget is 120 s and a `429 "still answering the previous request"` is waited out instead of failing the turn; `response_timeout` overrides the wait, `Esc` cancels it
 - **Tools the model can call**: `READ`, `SEARCH` (regex), `LIST_DIR`, `GLOB`, `RUN`, `REPLACE`, `EDIT`, `TODO_*` (a visible plan), `ASK_USER` (the loop waits for your answer), `SWITCH_MODE`, `WEB_SEARCH` (opt-in DuckDuckGo) and `SUB_AGENT` (a delegated task whose diff waits in the same review panel). Read-only tools need no confirmation; every proposed change arrives as a diff to accept or reject. Before a chat proposal reaches that diff, dmed compiles it: the files are parsed and their packages type-checked by `go vet` through an overlay, so nothing is written — a compile error goes back to the model for one correction first, and the status row says so while it tries (`self_check = false` turns this off)
 - **Plan mode**: the model gets read-only tools and has to ask you before it may edit anything
 - **Background agents** (`Alt+L`): queue a refactoring task, watch progress, review the multi-file diff, cancel; **accept is committed to git, and `u` in the panel reverts it** — the undo refuses files you edited after the apply and lands as its own `agent: revert <hash>` commit
@@ -355,7 +355,8 @@ restrict_to_root = true      # keeps READ/EDIT/REPLACE inside the project root
 mode = act                   # act | plan — plan exposes read-only tools only
 web_search = false           # true enables WEB_SEARCH (DuckDuckGo), budgeted per session
 web_search_budget = 20
-free_fallback = true         # keyless provider when nothing is configured (a CLOUD badge marks it)
+free_fallback = true         # keyless demo when nothing is configured and consent = demo (a CLOUD badge marks it)
+consent =                    # local | own | demo — first-run boundary (asked once; DMED_AI_CONSENT overrides)
 self_check = true            # compile a proposed Go change (go vet through an overlay) before its diff is shown
 system_prompt =
 
@@ -490,7 +491,7 @@ re-tokenized to recolour it.
 Worth knowing before you file a bug:
 
 - **Keybindings are checked in a real terminal, and the harness covers the rest.** `make tui` presses chords into the built binary and reads the painted frame back, F-keys included; what a pty cannot carry — `Alt+…` and `Ctrl+Alt+…` chords, and the look of a theme — is verified by hand (Windows Terminal / mintty). dmed keeps a Windows-native binary, not a cygwin one — msys/pty follow the usual windows caveats.
-- **The default AI provider is a public keyless service (Pollinations).** Prompts and code leave the machine out of the box; prefer local by picking `Ollama (local)` in `Ctrl+P → AI: Preferences...`, and/or set `free_fallback = false`. The free tier is rate-limited (roughly one request per 15 s).
+- **The public demo (Pollinations) is a choice, not a surprise.** A fresh install asks before sending anything: pick **Local (Ollama)** to keep every request on the machine, or **My own provider and key** to configure OpenAI/DeepSeek/Groq/LM Studio/etc. The status bar keeps the boundary visible (`AI:LOCAL` / `AI:CLOUD`). The free tier is rate-limited (roughly one request per 15 s).
 - **`web_search` is off by default** — it is the only tool that reaches outside the workspace; enable it deliberately and watch the budget.
 - **Small local models pick tools worse as the list grows.** Trim the surface with `tools_enabled` (whitelist) or `tools_disabled` (blacklist); the names accept common aliases (`read_file`, `grep`, `run_command`, `write_file`, `edit_file`).
 - **The TUI is tested in a real pty, not every flow is.** `tests/tui` spawns the built binary in a pseudo-terminal, types, saves and asserts on frames and files (CI runs it on Linux and Windows); the parts a pty cannot express stay manual. The core (buffer, rope, applier, providers, git, debug clients) is unit-tested. The real-interpreter debug tests (`TestRealXdebugSession`, real Delve) skip when the engine is absent and generate their own scripts in `t.TempDir()`.

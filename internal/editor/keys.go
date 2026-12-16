@@ -1216,6 +1216,9 @@ func (m *Model) dispatchKey(s string, msg tea.KeyPressMsg) tea.Cmd {
 // dispatchPanes gives the pane or overlay that currently owns the keyboard
 // first claim on the key, before the editor's own bindings are considered.
 func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if m.aiConsentOpen {
+		return m.handleAIConsent(s, msg), true
+	}
 	if m.conflictOpen {
 		return m.handleConflict(s), true
 	}

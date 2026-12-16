@@ -40,6 +40,7 @@ func TestFreeFallbackWhenNothingConfigured(t *testing.T) {
 	m := New()
 	m.aiFreeURLOverride = srv.URL
 	m.cfg.AI.Model = ""
+	m.cfg.AI.Consent = config.ConsentDemo
 	if !m.cfg.AI.Unconfigured() {
 		t.Fatal("precondition: a fresh model must count as unconfigured")
 	}
@@ -85,6 +86,7 @@ func TestFreeFallbackFiresOnlyOnce(t *testing.T) {
 	srv := pollinationsStub(t)
 	m := New()
 	m.aiFreeURLOverride = srv.URL
+	m.cfg.AI.Consent = config.ConsentDemo
 
 	if !m.tryFreeFallback() {
 		t.Fatal("first attempt must engage")
@@ -111,6 +113,7 @@ func TestFreeFallbackRespectsConfiguration(t *testing.T) {
 		m := New()
 		m.aiFreeURLOverride = srv.URL
 		m.cfg.AI.Model = ""
+		m.cfg.AI.Consent = config.ConsentDemo
 		mutate(&m.cfg.AI)
 		if m.tryFreeFallback() {
 			t.Errorf("%s: the fallback must not engage", name)
@@ -132,6 +135,7 @@ func TestFreeFallbackNoticesUnreachableProvider(t *testing.T) {
 
 	m := New()
 	m.aiFreeURLOverride = dead.URL
+	m.cfg.AI.Consent = config.ConsentDemo
 	if m.tryFreeFallback() {
 		t.Fatal("a failing keyless provider must not engage the fallback")
 	}

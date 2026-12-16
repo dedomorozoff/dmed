@@ -7,6 +7,7 @@ import (
 	"github.com/hinshun/vt10x"
 
 	"dmed/internal/ai"
+	"dmed/internal/config"
 )
 
 // TestChatSelectionCopy pins drag-select in the chat transcript: anchor and
@@ -145,6 +146,7 @@ func TestStartChatTurnRebuildsNilProvider(t *testing.T) {
 	m := New()
 	m.width, m.height = 100, 30
 	m.chatModel = "test-model"
+	m.cfg.AI.Consent = config.ConsentDemo
 	m.ai = nil // what saving the AI wizard leaves behind
 	m.chatIn = []rune("hi")
 

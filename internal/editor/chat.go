@@ -190,6 +190,9 @@ func (m *Model) toggleChat() tea.Cmd {
 // model changes, because a client built earlier (e.g. in toggleChat before the
 // model was known) would keep sending model: "" for every later turn.
 func (m *Model) pickChatModel() {
+	if m.aiConsentBlocked() {
+		return
+	}
 	if m.cfg.AI.Model != "" {
 		m.chatModel = m.cfg.AI.Model
 		m.ai = m.aiProvider(m.chatModel)
@@ -452,7 +455,7 @@ func (m Model) overlayChatTooltip(rows []string) []string {
 	}
 	switch {
 	case m.diffViewOpen, m.sqlOpen, m.aiReviewMode, m.aiFixReviewMode, m.agentReviewMode,
-		m.chatReviewMode, m.projReplReview, m.conflictOpen, m.aiCfgOpen, m.dapCfgOpen, m.themeCfgOpen, m.helpOpen:
+		m.chatReviewMode, m.projReplReview, m.conflictOpen, m.aiConsentOpen, m.aiCfgOpen, m.dapCfgOpen, m.themeCfgOpen, m.helpOpen:
 		return rows
 	}
 	row := m.chatButtonsRow() - 1
@@ -527,6 +530,9 @@ func (m *Model) copyChatLast() {
 // is sent as soon as the turn ends. With an empty input, a message parked by a
 // failed turn (or a stop) goes out now.
 func (m *Model) chatSubmit() tea.Cmd {
+	if m.aiConsentBlocked() {
+		return nil
+	}
 	text := strings.TrimSpace(string(m.chatIn))
 	if text == "" {
 		return m.chatQueueNext()
@@ -600,6 +606,11 @@ func (m *Model) chatQueueNext() tea.Cmd {
 // append and the streaming state. The input line is the caller's business, so
 // both a typed Enter and a queued message go through the same door.
 func (m *Model) chatSend(text string) tea.Cmd {
+	if m.aiConsentBlocked() {
+		m.chatErr = m.t("ai.consent_required")
+		m.rebuildChatRows()
+		return nil
+	}
 	// A leading "/" is a command, not a message: the template it names is
 	// what the model sees, while the prompt history keeps the raw command —
 	// recall (↑) must give back what was typed, not a paragraph. An unknown
@@ -640,6 +651,9 @@ func (m *Model) chatSend(text string) tea.Cmd {
 // reply (if any) that followed it. This lets the user rerun a request after
 // stopping a stream or correcting analysis without retyping the prompt.
 func (m *Model) chatRetry() tea.Cmd {
+	if m.aiConsentBlocked() {
+		return nil
+	}
 	var prompt string
 	for i := len(m.chatMsgs) - 1; i >= 0; i-- {
 		if m.chatMsgs[i].Role == "user" {
@@ -703,6 +717,12 @@ func (m *Model) chatStop() tea.Cmd {
 // native tool definitions. When the stream finishes, tool calls (if any) are
 // delivered together with the Done marker on the channel.
 func (m *Model) startChatTurn() tea.Cmd {
+	if m.aiConsentBlocked() {
+		m.chatBusy = false
+		m.chatErr = m.t("ai.consent_required")
+		m.rebuildChatRows()
+		return nil
+	}
 	m.cancelChatVerify()
 	if m.ai == nil {
 		// The settings wizard nils the cached provider whenever the [ai]

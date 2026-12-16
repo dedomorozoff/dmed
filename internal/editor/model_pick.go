@@ -28,6 +28,9 @@ type aiModelsMsg struct {
 const modelsFetchTimeout = 5 * time.Second
 
 func (m *Model) openModelPick() tea.Cmd {
+	if m.aiConsentBlocked() {
+		return nil
+	}
 	gen := bumpGen(&m.modelPickGen)
 	prov := m.aiProvider(m.chatModel)
 	if prov == nil {

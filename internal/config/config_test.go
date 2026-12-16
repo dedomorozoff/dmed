@@ -1240,3 +1240,134 @@ persist = false
 		t.Errorf("workers = 99 must keep the default, got %d", cfg.Agent.Workers)
 	}
 }
+
+// TestConsentHelpers pins the privacy predicates that the editor checks before
+// every request. A wrong answer here is either a leak (local sent somewhere) or
+// a dead first run (unanswered treated as allowed).
+func TestConsentHelpers(t *testing.T) {
+	local := []string{"http://localhost:11434", "localhost:1234", "http://127.0.0.1:8000/v1", "http://[::1]:11434", "http://box.localhost:1"}
+	for _, raw := range local {
+		if !IsLocalURL(raw) {
+			t.Errorf("IsLocalURL(%q) = false, want true", raw)
+		}
+	}
+	remote := []string{"", "https://api.openai.com", "text.pollinations.ai", "http://10.0.0.5:11434", "http://localhost.evil.example"}
+	for _, raw := range remote {
+		if IsLocalURL(raw) {
+			t.Errorf("IsLocalURL(%q) = true, want false", raw)
+		}
+	}
+
+	// An untouched default is unanswered: no request is allowed until the
+	// first-run question is answered.
+	fresh := Defaults().AI
+	if fresh.EffectiveConsent() != "" {
+		t.Fatalf("default effective consent = %q, want empty", fresh.EffectiveConsent())
+	}
+	if fresh.RequestAllowed() {
+		t.Fatal("an unanswered boundary must block every request")
+	}
+
+	// Explicit choices win and enforce their own rule.
+	a := Defaults().AI
+	a.Consent = ConsentLocal
+	if a.RequestAllowed() {
+		t.Fatal("local consent with the public default endpoint must be refused")
+	}
+	a.OllamaURL = "http://localhost:11434"
+	if !a.RequestAllowed() {
+		t.Fatal("local consent with a loopback endpoint must be allowed")
+	}
+	a.Consent = ConsentOwn
+	a.OllamaURL = "https://text.pollinations.ai"
+	if a.RequestAllowed() {
+		t.Fatal("own consent must refuse the free demo endpoint")
+	}
+	a.OllamaURL = "https://api.openai.com"
+	if !a.RequestAllowed() {
+		t.Fatal("own consent with a configured provider must be allowed")
+	}
+	a.Consent = ConsentDemo
+	if !a.RequestAllowed() {
+		t.Fatal("demo consent must allow requests")
+	}
+
+	// Upgrade inference: an existing configured provider works without asking
+	// again, and each kind maps to its honest boundary.
+	upgraded := Defaults().AI
+	upgraded.Provider = "Ollama (local)"
+	upgraded.OllamaURL = DefaultOllamaURL
+	if got := upgraded.EffectiveConsent(); got != ConsentLocal || !upgraded.RequestAllowed() {
+		t.Fatalf("local preset effective = %q allowed=%v, want local/allowed", got, upgraded.RequestAllowed())
+	}
+	poll := Defaults().AI
+	poll.Model = PollinationsPreset().Model // wizard-saved, no key
+	if got := poll.EffectiveConsent(); got != ConsentDemo || !poll.RequestAllowed() {
+		t.Fatalf("pollinations effective = %q allowed=%v, want demo/allowed", got, poll.RequestAllowed())
+	}
+	own := Defaults().AI
+	own.Provider = "OpenAI"
+	own.OllamaURL = "https://api.openai.com"
+	own.APIKey = "sk-test"
+	if got := own.EffectiveConsent(); got != ConsentOwn || !own.RequestAllowed() {
+		t.Fatalf("own provider effective = %q allowed=%v, want own/allowed", got, own.RequestAllowed())
+	}
+	// A hand-edited custom URL is never mistaken for the demo just because its
+	// provider label is unknown (ResolvePreset would fall back to Pollinations).
+	custom := Defaults().AI
+	custom.Provider = "My Proxy"
+	custom.OllamaURL = "https://llm.example.com"
+	if custom.FreeDemo() {
+		t.Fatal("a custom URL must not be classified as the free demo")
+	}
+	if got := custom.EffectiveConsent(); got != ConsentOwn {
+		t.Fatalf("custom provider effective = %q, want own", got)
+	}
+}
+
+func TestLoadConsentAndWriteAIConsent(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".dmed.conf")
+	if err := os.WriteFile(path, []byte("[ai]\nmodel = m\nfree_fallback = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("DMED_AI_CONSENT", "")
+	if got := Load(dir).AI.Consent; got != "" {
+		t.Fatalf("consent before writing = %q, want empty", got)
+	}
+
+	if err := WriteAIConsent(path, " DEMO "); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Load(dir)
+	if cfg.AI.Consent != ConsentDemo {
+		t.Fatalf("consent after write = %q, want demo", cfg.AI.Consent)
+	}
+	if cfg.AI.Model != "m" || cfg.AI.FreeFallback {
+		t.Fatalf("consent write clobbered other keys: model=%q fallback=%v", cfg.AI.Model, cfg.AI.FreeFallback)
+	}
+	// WriteAI's fixed key list must leave the consent marker alone.
+	if _, err := WriteAI(path, cfg.AI); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load(dir).AI.Consent; got != ConsentDemo {
+		t.Fatalf("WriteAI cleared consent: %q", got)
+	}
+	// An unknown value is refused rather than trusted.
+	if err := WriteAIConsent(path, "whatever"); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load(dir).AI.Consent; got != "" {
+		t.Fatalf("unknown consent = %q, want empty", got)
+	}
+	// The environment override wins over the file.
+	if err := WriteAIConsent(path, ConsentLocal); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DMED_AI_CONSENT", ConsentOwn)
+	if got := Load(dir).AI.Consent; got != ConsentOwn {
+		t.Fatalf("env consent = %q, want own", got)
+	}
+}
