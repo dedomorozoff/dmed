@@ -711,6 +711,10 @@ func Load(projectRoot string) Config {
 		cfg.AI.Consent = v
 	}
 
+	// A carried session wins over local files and env vars: that is what lets
+	// `dmed ssh` use the caller's settings without writing them remotely.
+	applySession(&cfg, os.Getenv(SessionEnv))
+
 	return cfg
 }
 
