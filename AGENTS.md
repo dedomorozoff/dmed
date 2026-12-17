@@ -506,7 +506,11 @@ The code is split into focused internal packages:
 - `internal/config/` — INI `.dmed.conf` loader (`[editor]`, `[ai]`, `[agent]`,
   `[ui]`, `[plugins]`, `[debug]`, `[lsp]`, `[keys]`, `[theme]`); priority defaults <
   global < project < env vars; hot-reload on save; `WriteAI`/`WriteLang` merge
-  helpers.
+  helpers. `session.go` is the in-memory half: `EncodeSession` writes a versioned,
+  checksummed base64 envelope into `DMED_SESSION_CONFIG`, and `Load` applies it
+  *after* files and env vars, so `dmed ssh` can carry a whole resolved `Config` —
+  keys, theme, LSP/MCP/run maps, AI secrets — without writing it remotely. A
+  malformed, wrong-version or tampered envelope is ignored whole, never partially.
   `[keys]` maps an *action name* to chords and config deliberately does not check
   the spelling — only the editor knows which keys exist, so `ResolveKeys` validates
   and reports. `[theme]` is the same open-ended case one layer on: a key is a chroma
@@ -751,9 +755,22 @@ The code is split into focused internal packages:
   just read, and a bad script is an answer rather than the end of the editor.
   The virtual screen is guarded by its own mutex because the reader writes it
   while the driver reads frames.
-- `main.go` — CLI entry only (`dmed [dir | files... | file:line[:col]]`, `-h`,
-  `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `--listen`,
-  `setup-ai`, `update`).
+- `internal/sshcmd/` — `dmed ssh user@host`: TUI-free remote attach. `Detect`
+  asks one `ssh` call for `$HOME`, `uname -s` and `uname -m`, maps the answer to
+  the Makefile's static-target allowlist and refuses anything else with the raw
+  answer. `EnsureBinary` compares the remote `-v`, cross-builds with
+  `CGO_ENABLED=0` when it is missing or stale, uploads to `~/.dmed/bin` with
+  `scp` and makes it executable; `Launch` attaches with `ssh -t` so the remote
+  editor owns the caller's terminal directly — `--listen` stays a local driver
+  and is not dragged into the remote path. Every `ssh`/`scp`/`go` call goes
+  through injected seams, so a test never dials a host. The config envelope is
+  passed as `DMED_SESSION_CONFIG` in the remote command, not written to a file;
+  `DMED_REMOTE_SESSION=1` stops a Windows client from asking for Win32 input
+  records on behalf of a process that never requested them.
+- `main.go` — CLI entry only (`dmed [dir | files... | file:line[:col]]`, `ssh`,
+  `-h`, `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `--listen`,
+  `setup-ai`, `update`). `printHelp` is the one help text the CLI prints and the
+  tests read; `win32InputAllowed` gates the 9001 private mode for remote sessions.
 - `internal/openpath/` — the one parse of `file[:line[:col]]`, TUI-free so both
   the CLI argument and a clicked `path:line` row can lean on it. It reads from
   the right and only a colon followed by a positive number is a position, which

@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"runtime/debug"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,6 +17,7 @@ import (
 	"dmed/internal/editor"
 	"dmed/internal/execscript"
 	"dmed/internal/setup"
+	"dmed/internal/sshcmd"
 	"dmed/internal/syntax"
 	"dmed/internal/update"
 )
@@ -43,9 +46,13 @@ func run() (err error) {
 
 	// Enable Win32 input mode on terminals that support it (Windows Terminal / ConPTY),
 	// allowing bare modifier keys (like double Shift) to be reported as escape codes.
-	// Terminals that do not support private mode 9001 silently ignore it.
-	os.Stdout.WriteString("\x1b[?9001h")
-	defer os.Stdout.WriteString("\x1b[?9001l")
+	// Terminals that do not support private mode 9001 silently ignore it. A
+	// remote editor must not ask the caller's terminal for key records: those
+	// records go back over ssh to a process that did not ask for them.
+	if win32InputAllowed() {
+		os.Stdout.WriteString("\x1b[?9001h")
+		defer os.Stdout.WriteString("\x1b[?9001l")
+	}
 	// Ctrl+C must never kill the editor: in a terminal it arrives as a key
 	// (the editor copies the selection and says how to quit), and when the
 	// input is not a terminal it arrives as SIGINT, which bubbletea would
@@ -64,16 +71,7 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "-h", "--help":
-			fmt.Println("usage: dmed [dir | files...]")
-			fmt.Println("       dmed file:line[:col]  open straight at a place a log or test row named")
-			fmt.Println("       dmed setup-ai     interactive AI provider setup (writes ~/.dmed.conf)")
-			fmt.Println("       dmed update       check GitHub for a newer release and install it")
-			fmt.Println("       dmed --dump-keys  print the key cheat sheet the editor shows (md|roff|actions)")
-			fmt.Println("       dmed --dump-tokens  print the syntax token names a [theme] rule may name")
-			fmt.Println("       dmed --exec \"<script>\" [dir | files...]  drive the editor from a script and exit")
-			fmt.Println("       dmed --exec-file <path> [dir | files...]  the same, with the script read from a file")
-			fmt.Println("       dmed --listen [host:port] [dir | files...]  keep the editor running and serve scripts over TCP (default 127.0.0.1:0)")
-			fmt.Println("       dmed doctor       report terminal, LSP, DAP and AI support on this machine")
+			printHelp(os.Stdout)
 			return
 		case "--dump-keys":
 			format := "md"
@@ -122,6 +120,11 @@ func main() {
 			}
 			runListen(addr, args)
 			return
+		case "ssh":
+			// `ssh` is a subcommand, not a path: it attaches a remote dmed to
+			// this terminal after making sure the matching binary is there.
+			runSSH(os.Args[2:])
+			return
 		case "doctor":
 			runDoctor()
 			return
@@ -147,6 +150,47 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// printHelp is a function so the synopsis a user reads and the one a test
+// asserts are the same text. `dmed ssh` is a subcommand rather than a path, so
+// it has to be advertised here and in the man page before anyone guesses it.
+func printHelp(out io.Writer) {
+	fmt.Fprintln(out, "usage: dmed [dir | files...]")
+	fmt.Fprintln(out, "       dmed file:line[:col]  open straight at a place a log or test row named")
+	fmt.Fprintln(out, "       dmed ssh user@host [dir | files...]  attach a remote editor to this terminal")
+	fmt.Fprintln(out, "       dmed setup-ai     interactive AI provider setup (writes ~/.dmed.conf)")
+	fmt.Fprintln(out, "       dmed update       check GitHub for a newer release and install it")
+	fmt.Fprintln(out, "       dmed --dump-keys  print the key cheat sheet the editor shows (md|roff|actions)")
+	fmt.Fprintln(out, "       dmed --dump-tokens  print the syntax token names a [theme] rule may name")
+	fmt.Fprintln(out, "       dmed --exec \"<script>\" [dir | files...]  drive the editor from a script and exit")
+	fmt.Fprintln(out, "       dmed --exec-file <path> [dir | files...]  the same, with the script read from a file")
+	fmt.Fprintln(out, "       dmed --listen [host:port] [dir | files...]  keep the editor running and serve scripts over TCP (default 127.0.0.1:0)")
+	fmt.Fprintln(out, "       dmed doctor       report terminal, LSP, DAP and AI support on this machine")
+}
+
+// runSSH detects the remote platform, uploads a matching static binary when
+// needed and attaches the remote editor. The caller's already-resolved config
+// travels in an in-memory envelope; no key file is written on the remote host.
+func runSSH(args []string) {
+	err := sshcmd.Run(context.Background(), sshcmd.Options{
+		Version: version,
+		Out:     os.Stdout,
+		Err:     os.Stderr,
+	}, args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dmed ssh: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// win32InputAllowed is false in a remote session: the 9001 private mode is a
+// question asked of the terminal in front of the user, not of the machine
+// running the editor. Enabling it there would turn an arrow into a key record
+// that the remote process never asked for and cannot read.
+func win32InputAllowed() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("DMED_REMOTE_SESSION")))
+	return v == "" || v == "0" || v == "false" || v == "no"
 }
 
 // runExec parses a script and drives a real editor with it. The editor is this

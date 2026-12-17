@@ -1343,9 +1343,14 @@ point of writing them down is not to plan the same work twice.
 
 ### Phase 3 — the bare server
 
-- [ ] **`dmed ssh user@host`** — detect the remote OS/arch, upload the matching
-      static binary if it is not there, launch it, and carry `.dmed.conf` and the
-      AI settings over the session instead of writing secrets to the remote disk.
+- [x] **`dmed ssh user@host`** — Done 2026-12-18: `internal/sshcmd` asks the host
+      for `$HOME`/`uname` in one call, maps the pair to the Makefile's static
+      targets, cross-builds and uploads a matching CGO-free binary when the remote
+      copy is missing or stale, and attaches with `ssh -t`. A versioned,
+      checksummed `DMED_SESSION_CONFIG` envelope carries the fully resolved
+      `Config` — including keys, theme, LSP/MCP maps and AI secrets — in memory;
+      `config.Load` applies it after files and env, so nothing secret is written
+      remotely. Win32 input mode is suppressed in a remote session.
 - [x] **CSV/TSV and JSONL viewers.** Done 2026-12-16: `internal/tableview` opens
       a dump by seeking, not by loading it — one sparse byte index entry per 512
       records, a bounded header sample for JSONL, and one page in memory. CSV

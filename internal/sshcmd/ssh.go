@@ -5,6 +5,7 @@
 package sshcmd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -223,8 +224,14 @@ func defaultRunner(ctx context.Context, env []string, dir, name string, args ...
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil && stderr.Len() > 0 {
+		return stdout.String(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.String(), err
 }
 
 func defaultAttacher(ctx context.Context, name string, args ...string) error {

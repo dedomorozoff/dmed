@@ -103,6 +103,7 @@ into is exactly where you cannot `apt install` a toolchain.
 - **Debugger** (`Ctrl+Alt+D`): DAP-based — gutter breakpoints (`F4` or left-click, bookmarks on middle-click), run/continue (`F5`), steps (`F6`/`F7`/`Shift+F7`), stop (`Shift+F5`), **`Ctrl+Alt+A` to hand the stopped frame to the AI**; a threads/stack/variables/console panel that is fully mouse-driven with expression eval. Go/Delve, C/C++ (lldb-dap, CodeLLDB or GDB 14+) and PHP/Xdebug (own DBGp client) out of the box; any other adapter (debugpy, node/js-debug) via `[debug]` config.
 - **Lua plugins**: keybindings, palette commands and events; hot-reload; built-in plugin store
 - **`dmed doctor`**: one command that reports what this machine actually has — the terminal's colour and input capabilities (truecolor, Kitty protocol, win32 input records), every language server and debug adapter on PATH with the install line for a missing one, the config files in force, and whether the configured AI endpoint answers. The AI probe dials the same endpoint the chat would.
+- **`dmed ssh user@host`**: attach to a bare server — detect its OS/arch, upload a matching static binary if it is missing or stale, and open the remote editor in this terminal. The caller's `.dmed.conf`, key bindings, theme and AI settings travel with the session in an in-memory envelope; no config or API key is written on the remote host
 - **Localization** en/ru, switchable from the palette
 - **Command palette** (`Ctrl+P`/`F2`) — everything above is reachable, searchable and documented there
 
@@ -153,6 +154,7 @@ dmed path/to/file.txt          # open file (creates if missing)
 dmed dir/                      # open folder — shows project tree
 dmed a.txt b.txt               # multiple files → tabs
 dmed src/main.go:42:7          # open at a place a log or test row named
+dmed ssh user@host [dir]       # attach a remote editor in this terminal
 dmed setup-ai                  # AI provider setup wizard, writes ~/.dmed.conf
 dmed doctor                    # terminal, LSP, DAP and AI support on this machine
 dmed --dump-keys md            # the key cheat sheet the editor shows (md|roff|actions)
@@ -162,6 +164,12 @@ dmed --listen [host:port]      # keep one editor running, serve scripts over TCP
 ```
 
 Open a file (`Ctrl+O` fuzzy finder or `Ctrl+T`), edit, `Ctrl+S` to save. `Ctrl+G` for git, `Alt+T` for the terminal, `Alt+A` for AI, `Ctrl+P` for everything else.
+
+### Remote sessions
+
+`dmed ssh user@host [dir | files...]` needs `ssh` and `scp` on your PATH. It asks the host for `$HOME`, `uname -s` and `uname -m` in one call; an unsupported pair is refused with the raw answer rather than guessed at. If the matching binary is missing or its `-v` differs from yours, dmed cross-builds a CGO-free build for that OS/arch, uploads it to `~/.dmed/bin/dmed-<os>-<arch>`, and marks it executable. The editor then runs with `ssh -t` inside your current terminal — there is no second UI or local driver to learn.
+
+Your already-resolved configuration, including the API key, `[keys]`, `[theme]`, LSP, MCP and `[run]` settings, is carried in `DMED_SESSION_CONFIG` as a checksummed in-memory envelope. On the remote it is applied after `.dmed.conf` and `DMED_*` overrides, so nothing secret is written to disk there (including on a config reload during the session). A malformed envelope is ignored as a whole. Endpoints such as `localhost` are interpreted on the remote host, as they would be for any process started there; Win32 input records are disabled for the remote session.
 
 ### Scripting the editor
 
@@ -536,7 +544,8 @@ internal/rope/       persistent line-rope backing the buffer (O(1) undo)
 internal/editor/     Bubbletea model: keys, tabs, splits, rendering
 internal/agent/      background agents: queue, runner, atomic applier, git commit
 internal/ai/         provider interface: Ollama + OpenAI-compatible (streaming)
-internal/config/     INI parser, hot-reload, defaults, env overrides
+internal/config/     INI parser, hot-reload, defaults, env overrides, session envelope
+internal/sshcmd/     dmed ssh: remote platform detection, static binary upload, attach
 internal/lsp/        JSON-RPC 2.0 LSP client (diagnostics, def, rename, actions, format)
 internal/outline/    language-server-free outline scan (Go, Markdown)
 internal/doctor/     the `dmed doctor` report (testable probes, text output)

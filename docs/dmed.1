@@ -16,6 +16,9 @@
 .Nm
 .Ic doctor
 .Nm
+.Ic ssh Ar user@host
+.Op Ar file ...
+.Nm
 .Ic --dump-keys Ar format
 .Nm
 .Ic --dump-tokens
@@ -100,6 +103,38 @@ The report is plain text so it can be pasted into a bug report, and the exit
 status stays zero when something is missing — a machine without
 .Sy gopls
 is normal.
+.Pp
+With the
+.Ic ssh
+subcommand,
+.Nm
+asks the remote host for its home directory and
+.Ic uname
+pair in one call, uploads a CGO-free static binary matching that platform when
+the remote copy is missing or reports a different version, and attaches the
+remote editor to the caller's terminal with
+.Ic ssh -t .
+The binary is placed in
+.Pa ~/.dmed/bin/dmed-<os>-<arch> ;
+that directory is the only thing written on the remote host.
+.Pp
+The caller's resolved configuration, including AI keys and open-ended
+.Sy [keys] ,
+.Sy [theme] ,
+.Sy [lsp] ,
+.Sy [mcp.*]
+and
+.Sy [run]
+sections, travels in an in-memory
+.Ev DMED_SESSION_CONFIG
+envelope and wins over remote files and environment overrides after every
+.Nm
+config load. No API key or
+.Pa .dmed.conf
+is written remotely. A malformed or tampered envelope is ignored as a whole,
+and endpoints like
+.Sy localhost
+are interpreted on the remote host.
 .Sh OPTIONS
 .Bl -tag -width Ds
 .It Fl h , -help
@@ -824,6 +859,16 @@ Override the chat tool-calling loop cap.
 Override RUN-tool policy: always, never or ask.
 .It Ev DMED_AI_CONSENT
 First-run AI data boundary: local, own or demo (skips the startup question).
+.It Ev DMED_SESSION_CONFIG
+Checksummed, base64-encoded session configuration carried by
+.Ic dmed ssh .
+Applied in memory after files and other environment variables; never written to
+disk by the remote editor.
+.It Ev DMED_REMOTE_SESSION
+Marks an editor launched by
+.Ic dmed ssh .
+While set, the editor does not ask its terminal for Win32 input records, since
+those records would be delivered to a process that did not request them.
 .It Ev DMED_DEBUG_KEYS
 When set, recognized keys are echoed into the status bar (debugging aid).
 .El
@@ -849,6 +894,10 @@ Configure AI interactively:
 Report what this machine supports:
 .Pp
 .Dl $ dmed doctor
+.Pp
+Attach to a bare server:
+.Pp
+.Dl $ dmed ssh user@host src
 .Pp
 With AI configured for OpenAI:
 .Bd -literal -offset indent
