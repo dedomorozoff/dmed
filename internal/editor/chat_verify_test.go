@@ -270,6 +270,33 @@ func TestSelfCheckRerunsFailedTestsAgainstTheProposal(t *testing.T) {
 	}
 }
 
+func TestSelfCheckDoesNotRerunTestsAfterASkippedCompile(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "a.go"), "package a\n")
+	m := selfCheckHarness(t, dir)
+	m.runSnap = run.Snapshot{
+		Task: run.Task{Name: "test", Command: "go test ./..."},
+		Exit: 1,
+		Tests: run.TestRun{Results: []run.TestResult{
+			{Name: "TestFoo", Status: run.TestFailed, File: "a_test.go", Line: 12},
+		}},
+	}
+	// A note means the compiler never answered (no go, timeout, no module):
+	// no diagnostics is then not a clean compile and earns no test rerun.
+	m.verifyProposal = func(context.Context, string, []verify.Change) verify.Report {
+		return verify.Report{Note: "go not found; only syntax was checked"}
+	}
+	called := false
+	m.verifyTests = func(context.Context, string, string, []verify.Change, []string) verify.Report {
+		called = true
+		return verify.Report{}
+	}
+	_ = runVerifyCmd(t, editChange(t, &m, "a.go", "package a\n\nfunc A() {}\n"))
+	if called {
+		t.Fatal("a compile that did not run must not earn a test rerun")
+	}
+}
+
 func TestSelfCheckDoesNotRewriteAFilteredTestCommand(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "a.go"), "package a\n")

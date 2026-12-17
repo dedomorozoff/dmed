@@ -157,4 +157,63 @@ func TestRerunFailedRefusesWhatItCannotRewrite(t *testing.T) {
 	if _, ok := RerunFailed("go test ./...", nil); ok {
 		t.Fatal("no failed tests means no command")
 	}
+	// Every spelling of a hand-written filter is a decision, including the
+	// equals form and a tab separator (a padded string search misses that).
+	for _, command := range []string{
+		"go test -run=Foo ./...",
+		"go test --run=Foo ./...",
+		"go test\t-run=Foo ./...",
+		"go test -v\t--run=Foo ./...",
+	} {
+		if _, ok := RerunFailed(command, []string{"TestA"}); ok {
+			t.Fatalf("a human's filter in %q must not be replaced", command)
+		}
+	}
+	// A shell operator cannot be carried as argv, so the shell-free rewrite
+	// must refuse it rather than hand it to go as a package pattern.
+	if _, ok := RerunFailed("go test ./... 2>&1", []string{"TestA"}); ok {
+		t.Fatal("a shell redirection must not be rewritten as argv")
+	}
+}
+
+func TestRerunFailedArgvCarriesFlagsVerbatim(t *testing.T) {
+	got, ok := RerunFailedArgv("go test -count=1 ./internal/...", []string{"TestA", "TestSub/x"})
+	if !ok {
+		t.Fatal("a plain go test must have an argv form")
+	}
+	want := []string{"test", "-run=^(TestA|TestSub/x)$", "-count=1", "./internal/..."}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("argv = %q, want %q", got, want)
+	}
+	// A path with spaces is one argument, not two, and no quotes leak into it.
+	got, ok = RerunFailedArgv(`go test -tags="foo bar" ./...`, []string{"TestA"})
+	if !ok {
+		t.Fatal("a quoted flag value must survive the rewrite")
+	}
+	if !containsArg(got, "-tags=foo bar") {
+		t.Fatalf("quoted value was split or quoted again: %q", got)
+	}
+	for _, a := range got {
+		if strings.Contains(a, `"`) {
+			t.Fatalf("a quote leaked into argv: %q", got)
+		}
+	}
+	// A Windows path is not an escape sequence: a splitter that ate
+	// backslashes would silently hand go a different package.
+	got, ok = RerunFailedArgv(`go test C:\src\pkg`, []string{"TestA"})
+	if !ok || !containsArg(got, `C:\src\pkg`) {
+		t.Fatalf("a Windows path was rewritten: %q ok=%v", got, ok)
+	}
+	if _, ok := RerunFailedArgv(`go test C:\src\my\ pkg`, []string{"TestA"}); ok {
+		t.Fatal("a shell-escaped space cannot be carried as argv")
+	}
+}
+
+func containsArg(args []string, want string) bool {
+	for _, a := range args {
+		if a == want {
+			return true
+		}
+	}
+	return false
 }

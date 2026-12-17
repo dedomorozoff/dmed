@@ -813,7 +813,16 @@ Conventions:
   role it does not know). After the one correction the diff still opens, with
   the first error on the status row and the full report in the transcript: a
   check that cannot fix is a warning, never a refusal to show the human the
-  change.
+  change. With `[ai] self_check_tests` (on by default) a last failed plain
+  `go test` is also rerun against the same overlay, narrowed to the tests that
+  failed; a hand-written `-run` filter or any other command is left alone, and
+  a note (no go, no module, timeout) means the tests are not rerun. Generated
+  flags go to `exec` as separate argv entries, never through `cmd /c`: Go
+  quotes them for `CommandLineToArgvW` while cmd.exe parses the raw line with
+  different rules, which put the quotes into `-overlay` on Windows.
+  Diagnostics name the **proposed** side of the overlay — the staging file is
+  deleted as soon as the check returns, and `Report.Merge` keeps both the
+  compile and the test note.
 - Chat tools return one `ToolResult` (text + optional `Change` + optional
   `Park`). Anything that needs a human decision *parks* the loop instead of
   writing a marker into the transcript: the result carries a readable

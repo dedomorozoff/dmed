@@ -389,6 +389,7 @@ web_search_budget = 20
 free_fallback = true         # keyless demo when nothing is configured and consent = demo (a CLOUD badge marks it)
 consent =                    # local | own | demo — first-run boundary (asked once; DMED_AI_CONSENT overrides)
 self_check = true            # compile a proposed Go change (go vet through an overlay) before its diff is shown
+self_check_tests = true      # rerun the last failed plain go test against the same overlay, narrowed to failures
 system_prompt =
 
 [agent]                      # background agent tasks

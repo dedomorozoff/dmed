@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,6 +56,130 @@ func TestCheckTestsNarrowsAndMapsFailures(t *testing.T) {
 	disk, _ := os.ReadFile(test)
 	if !strings.Contains(string(disk), "TestFoo") {
 		t.Fatalf("the rerun changed the working tree: %q", disk)
+	}
+}
+
+// TestCheckTestsPassesGeneratedFlagsAsArgv pins the seam a shell would break:
+// the overlay path and the narrowed -run filter go to exec as separate
+// arguments, with no quotes for cmd.exe to mangle. A mocked Run cannot catch
+// the Windows bug (it never executes the command), so it is checked here and
+// executed for real in TestCheckTestsRealGoTestUsesTheOverlay below.
+func TestCheckTestsPassesGeneratedFlagsAsArgv(t *testing.T) {
+	root := t.TempDir()
+	goModule(t, root)
+	test := writeFile(t, root, "a_test.go", "package probe\n")
+
+	var name string
+	var gotArgs []string
+	overlayExisted := false
+	rep := CheckTests(context.Background(), root, "go test -count=1 ./...",
+		[]Change{{Path: test, New: "package probe\n"}}, []string{"TestFoo"}, Options{
+			Run: func(_ context.Context, _, n string, args ...string) (string, error) {
+				name, gotArgs = n, args
+				for _, a := range args {
+					if strings.HasPrefix(a, "-overlay=") {
+						_, err := os.Stat(strings.TrimPrefix(a, "-overlay="))
+						overlayExisted = err == nil
+					}
+				}
+				return "ok  \tprobe\t0.01s\n", nil
+			},
+		})
+	if name != "go" {
+		t.Fatalf("exec name = %q, want go (no shell)", name)
+	}
+	if !hasArgPrefix(gotArgs, "-overlay=") {
+		t.Fatalf("no clean -overlay argument: %q", gotArgs)
+	}
+	if !hasArgPrefix(gotArgs, "-run=") || !hasArg(gotArgs, "-count=1") || !hasArg(gotArgs, "./...") {
+		t.Fatalf("the narrowed arguments were lost: %q", gotArgs)
+	}
+	for _, a := range gotArgs {
+		if strings.Contains(a, `"`) {
+			t.Fatalf("a shell quote leaked into argv: %q", gotArgs)
+		}
+	}
+	if !overlayExisted {
+		t.Fatal("the overlay must exist while the command runs")
+	}
+	if len(rep.Diagnostics) != 0 || rep.Note != "" {
+		t.Fatalf("report = %+v", rep)
+	}
+}
+
+func hasArg(args []string, want string) bool {
+	for _, a := range args {
+		if a == want {
+			return true
+		}
+	}
+	return false
+}
+
+func hasArgPrefix(args []string, prefix string) bool {
+	for _, a := range args {
+		if strings.HasPrefix(a, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestCheckTestsRealGoTestUsesTheOverlay is the end-to-end assertion for the
+// Windows half of the feature: a real go test, with the real Options{} exec
+// path, must read the staged proposal and name the proposed file. Before the
+// shell-free rewrite this failed on Windows with "go: reading overlay: open
+// \"C:\\...\\overlay.json\"" in Note and no diagnostics at all.
+func TestCheckTestsRealGoTestUsesTheOverlay(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not on PATH")
+	}
+	root := t.TempDir()
+	goModule(t, root)
+	test := writeFile(t, root, "a_test.go", "package probe\n\nimport \"testing\"\n\nfunc TestFoo(t *testing.T) { t.Fatal(\"on disk\") }\n")
+	proposed := "package probe\n\nimport \"testing\"\n\nfunc TestFoo(t *testing.T) { t.Fatal(\"from the proposal\") }\n"
+
+	rep := CheckTests(context.Background(), root, "go test ./...",
+		[]Change{{Path: test, New: proposed}}, []string{"TestFoo"}, Options{})
+	if strings.Contains(rep.Note, "overlay") {
+		t.Fatalf("the overlay path did not reach go: note %q", rep.Note)
+	}
+	if len(rep.Diagnostics) != 1 {
+		t.Fatalf("diagnostics = %+v, note %q", rep.Diagnostics, rep.Note)
+	}
+	d := rep.Diagnostics[0]
+	if d.Path != test || d.Line != 5 || !strings.Contains(d.Message, "from the proposal") {
+		t.Fatalf("diagnostic = %+v, want %s:5 with the proposal's message", d, test)
+	}
+	if data, err := os.ReadFile(test); err != nil || !strings.Contains(string(data), "on disk") {
+		t.Fatalf("the check wrote the proposal to disk: %q err=%v", string(data), err)
+	}
+}
+
+// TestCheckTestsMapsNewFileCaseInsensitively covers the two Windows-only
+// failures behind the original mapping bug: a proposed path that is not on
+// disk at all, and a path go echoes with different case.
+func TestCheckTestsMapsNewFileCaseInsensitively(t *testing.T) {
+	root := t.TempDir()
+	goModule(t, root)
+	added := filepath.Join(root, "pkg", "new_test.go")
+	// go is free to echo the file with different case on Windows; the
+	// staged path never exists on disk, so only the overlay can answer.
+	out := "--- FAIL: TestNew (0.00s)\n    NEW_TEST.GO:9: boom\nFAIL\tprobe/pkg\t0.01s\n"
+	rep := CheckTests(context.Background(), root, "go test ./...",
+		[]Change{{Path: added, New: "package pkg\n"}}, []string{"TestNew"}, Options{
+			Run: func(context.Context, string, string, ...string) (string, error) { return out, nil },
+		})
+	if len(rep.Diagnostics) != 1 || rep.Diagnostics[0].Path != added {
+		t.Fatalf("diagnostics = %+v, note %q, want the proposed new file", rep.Diagnostics, rep.Note)
+	}
+}
+
+func TestMergeKeepsBothNotes(t *testing.T) {
+	r := Report{Note: "compile note"}
+	r.Merge(Report{Note: "test note"})
+	if !strings.Contains(r.Note, "compile note") || !strings.Contains(r.Note, "test note") {
+		t.Fatalf("note = %q, want both explanation halves", r.Note)
 	}
 }
 

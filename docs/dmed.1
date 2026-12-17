@@ -579,7 +579,7 @@ Comma-separated directories to skip in tree/finder
 (default: .git,node_modules).
 .El
 .Ss [ai]
-.Bl -tag -width "ollama_url"
+.Bl -tag -width "self_check_tests"
 .It Sy provider Ns = Ns Ar type
 AI backend (default: ollama). Wizard presets: Ollama (local), OpenAI,
 DeepSeek, Groq, LM Studio (local), vLLM (local), Unsloth (local), Custom; the legacy values
@@ -602,6 +602,20 @@ Context window in tokens for Ollama (num_ctx); 0 uses the default.
 Maximum output tokens; 0 uses the provider default.
 .It Sy tool_rounds Ns = Ns Ar N
 Cap on the chat tool-calling loop depth; 0 uses the built-in cap (6).
+.It Sy self_check Ns = Ns Ar bool
+Compile a proposed Go change with
+.Sy go vet
+through an overlay before its diff is shown (default: true).
+.It Sy self_check_tests Ns = Ns Ar bool
+If the last failed
+.Sy [run]
+task was a plain
+.Sy go test ,
+rerun only the failed tests against the same overlay (default: true).
+A hand-written
+.Sy -run
+filter or any other command is left alone, and a note
+(no go, no module, timeout) does not earn a rerun.
 .It Sy allow_run Ns = Ns Ar value
 Whether the model may run shell commands (RUN tool): always, never or ask
 (default: always).

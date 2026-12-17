@@ -169,7 +169,7 @@ func CheckTests(ctx context.Context, root, command string, changes []Change, fai
 		rep.Note = "no plain Go test to rerun"
 		return rep
 	}
-	narrowed, ok := run.RerunFailed(command, failed)
+	argv, ok := run.RerunFailedArgv(command, failed)
 	if !ok {
 		rep.Note = "the last failed task is not a plain go test"
 		return rep
@@ -199,16 +199,20 @@ func CheckTests(ctx context.Context, root, command string, changes []Change, fai
 		return rep
 	}
 
-	// The overlay flag goes straight after `go test`, before any argument the
-	// narrowed command carries. Quotes keep a temp path with spaces intact in
-	// both sh and cmd; the path itself is generated, never user text.
-	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(narrowed), "go test"))
-	withOverlay := `go test -overlay="` + ovPath + `"`
-	if rest != "" {
-		withOverlay += " " + rest
+	// The overlay flag goes straight after `test`, before the narrowed
+	// command's arguments. No shell here: a command string passed to `cmd /c`
+	// cannot carry quotes (Go escapes them for CommandLineToArgvW, cmd.exe
+	// parses the raw line its own way), so a quoted temp path reached go with
+	// the quotes still in it and every Windows rerun was a silent no-op.
+	// Each argument is handed to exec directly instead, spaces or not.
+	bin := opts.GoBinary
+	if bin == "" {
+		bin = "go"
 	}
-	name, args := run.ShellArgs(withOverlay)
-	out, runErr := opts.run(ctx, root, name, args...)
+	args := make([]string, 0, len(argv)+1)
+	args = append(args, argv[0], "-overlay="+ovPath)
+	args = append(args, argv[1:]...)
+	out, runErr := opts.run(ctx, root, bin, args...)
 	rep.Diagnostics = parseTestFailures(out, root, overlay)
 	if runErr != nil && len(rep.Diagnostics) == 0 && rep.Note == "" {
 		rep.Note = firstLine(out)
@@ -229,17 +233,22 @@ func CheckTests(ctx context.Context, root, command string, changes []Change, fai
 func parseTestFailures(out, root string, overlay map[string]string) []Diagnostic {
 	tr := run.ParseTests(strings.Split(out, "\n"))
 	module := moduleName(root)
+	// overlay maps proposed -> staging. A diagnostic must name the proposed
+	// file: the staging copy is deleted as soon as this check returns. Index
+	// the proposed side case-insensitively so a path go echoes with different
+	// case still resolves on Windows.
+	proposed := make(map[string]string, len(overlay))
+	for orig := range overlay {
+		proposed[pathKey(orig)] = orig
+	}
 	var diags []Diagnostic
 	for _, res := range tr.Results {
 		if res.Status != run.TestFailed || res.File == "" {
 			continue
 		}
-		path := resolveTestFile(root, module, res.File, res.Pkg, overlay)
+		path := resolveTestFile(root, module, res.File, res.Pkg, proposed)
 		if path == "" {
 			continue
-		}
-		if mapped, ok := overlay[pathKey(path)]; ok {
-			path = mapped
 		}
 		msg := strings.TrimSpace(res.Message)
 		if msg == "" {
@@ -254,24 +263,26 @@ func parseTestFailures(out, root string, overlay map[string]string) []Diagnostic
 	return diags
 }
 
-func resolveTestFile(root, module, file, pkg string, overlay map[string]string) string {
+func resolveTestFile(root, module, file, pkg string, proposed map[string]string) string {
 	if module != "" && pkg != "" && (pkg == module || strings.HasPrefix(pkg, module+"/")) {
 		rel := strings.TrimPrefix(strings.TrimPrefix(pkg, module), "/")
 		p := filepath.Join(root, filepath.FromSlash(rel), filepath.FromSlash(file))
-		if _, ok := overlay[pathKey(p)]; ok {
-			return p
+		if orig, ok := proposed[pathKey(p)]; ok {
+			return orig
 		}
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
 	}
-	// A panic or a truncated summary can leave the package unnamed. A unique
-	// base-name match among the proposed files is still honest; two candidates
-	// are not, so say nothing rather than point at one of them.
+	// A panic or a truncated summary can leave the package unnamed, or the
+	// package may belong to a nested module. A unique base-name match among
+	// the proposed files is still honest; two candidates are not, so say
+	// nothing rather than point at one of them. The proposed side is used
+	// here too: a new file has no bytes on disk for os.Stat to find.
 	var matches []string
-	for p := range overlay {
-		if filepath.Base(p) == filepath.Base(file) {
-			matches = append(matches, p)
+	for _, orig := range proposed {
+		if strings.EqualFold(filepath.Base(orig), filepath.Base(file)) {
+			matches = append(matches, orig)
 		}
 	}
 	if len(matches) == 1 {
@@ -506,14 +517,18 @@ func parseVet(out, moduleRoot string, overlay map[string]string, dirs map[string
 
 // normalize sorts, removes duplicates, and applies the cap. Deterministic
 // output matters twice: the model reads it, and the tests assert it.
-// Merge folds a second check into the first. A note from the first check wins
-// when both spoke: the earlier, cheaper answer is the one a human reads first.
-// Diagnostics are normalized again so the order stays deterministic.
+// Merge folds a second check into the first. Both notes are kept: a compile
+// note and a test-run note explain different halves of one check, and dropping
+// the second would hide why the tests did not answer. Diagnostics are
+// normalized again so the order stays deterministic.
 func (r *Report) Merge(other Report) {
 	r.Diagnostics = append(r.Diagnostics, other.Diagnostics...)
 	r.Truncated = r.Truncated || other.Truncated
-	if r.Note == "" {
+	switch {
+	case r.Note == "":
 		r.Note = other.Note
+	case other.Note != "" && other.Note != r.Note:
+		r.Note += "; " + other.Note
 	}
 	r.normalize()
 }

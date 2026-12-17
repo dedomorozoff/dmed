@@ -83,8 +83,9 @@ func (m *Model) startChatSelfCheck() (tea.Cmd, bool) {
 				rep = verify.Check(ctx, root, changes, verify.Options{})
 			}
 			// Only a clean compile earns a test rerun: broken code cannot be
-			// tested, and the compiler's error is the one the model can fix.
-			if command != "" && len(rep.Diagnostics) == 0 {
+			// tested, and a compile that never ran (a note, not a clean pass)
+			// says nothing about whether the proposal is testable.
+			if command != "" && len(rep.Diagnostics) == 0 && rep.Note == "" {
 				var tests verify.Report
 				if runTests != nil {
 					tests = runTests(ctx, root, command, changes, failed)
