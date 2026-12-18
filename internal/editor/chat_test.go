@@ -11,6 +11,7 @@ import (
 
 	"dmed/internal/ai"
 	"dmed/internal/buffer"
+	"dmed/internal/config"
 )
 
 // TestPickChatModelRebuildsTheCachedProvider pins the fix for the "Model not
@@ -192,6 +193,10 @@ func newChatModel() Model {
 	m.width = 100
 	m.height = 30
 	m.root = chatTestRoot
+	// Tests drive AI flows directly; the first-run consent modal would block
+	// them (and is covered by ai_consent_test.go).
+	m.cfg.AI.Consent = config.ConsentLocal
+	m.cfg.AI.OllamaURL = config.DefaultOllamaURL
 	return m
 }
 
@@ -527,6 +532,8 @@ func TestInlineSubmitReturnsStreamCmd(t *testing.T) {
 	m.height = 30
 	m.tabs = []tab{{buf: buffer.Load("func foo() {\n}\n")}}
 	m.initPanes()
+	m.cfg.AI.Consent = config.ConsentLocal
+	m.cfg.AI.OllamaURL = config.DefaultOllamaURL
 	m.ai = &fakeProvider{}
 	m.chatModel = "test-model"
 	m.startInlineRequest()
