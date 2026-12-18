@@ -1,18 +1,22 @@
 package editor
 
-// The hex viewer is the read-only half of a byte editor: a window into a blob
-// that the text editor refuses to load. It uses ReadAt a screenful at a time,
-// so opening a binary file never means reading the whole file into a buffer.
-// A byte edit, when it lands, will still have to become a Change and pass diff
-// review — this view must not become a second write path.
+// The hex viewer is a window into a blob that the text editor refuses to load.
+// It uses ReadAt a screenful at a time, so opening a binary file never means
+// reading the whole file into a buffer. A byte edit does not write here: `e`
+// builds a binary Change and sends it through the agent diff review and the
+// atomic Applier — this view is not a second write path.
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"dmed/internal/agent"
 	"dmed/internal/hexview"
 )
 
@@ -23,6 +27,11 @@ func (m *Model) tryOpenHex(path string) error {
 	if err != nil {
 		return err
 	}
+	// Reopening the same blob — after an accepted byte edit or an external
+	// reload — keeps the cursor on the same absolute row and column instead
+	// of jumping back to the top of the file.
+	keep := m.hexOpen && m.hexReader != nil && sameHexPath(m.hexPath, path)
+	oldOff, oldRow, oldCol, oldPer := m.hexOff, m.hexRow, m.hexCol, m.hexPerRow
 	if m.hexReader != nil {
 		_ = m.hexReader.Close()
 	}
@@ -31,8 +40,27 @@ func (m *Model) tryOpenHex(path string) error {
 	m.hexOpen = true
 	m.hexOff, m.hexRow, m.hexCol = 0, 0, 0
 	m.hexErr = ""
+	m.hexEditMode, m.hexEditDigits = false, ""
 	m.hexPerRow = m.hexBytesPerRow()
 	m.reloadHex()
+	if keep && oldPer == m.hexPerRow && r.Size() > 0 {
+		per := int64(max(1, m.hexPerRow))
+		lastRow := (r.Size() - 1) / per
+		absRow := oldOff/per + int64(oldRow)
+		if absRow > lastRow {
+			absRow = lastRow
+		}
+		page := oldOff / per
+		if page > lastRow {
+			visible := int64(max(1, m.viewHeight()-2))
+			page = max(int64(0), lastRow-visible+1)
+		}
+		m.hexOff = page * per
+		m.reloadHex()
+		m.hexRow = int(absRow - page)
+		m.hexCol = oldCol
+		m.clampHexCursor()
+	}
 	return nil
 }
 
@@ -46,6 +74,7 @@ func (m *Model) closeHex() {
 	m.hexRows = nil
 	m.hexOff, m.hexRow, m.hexCol, m.hexPerRow = 0, 0, 0, 0
 	m.hexErr = ""
+	m.hexEditMode, m.hexEditDigits = false, ""
 	m.msg = m.t("msg.hex_closed")
 }
 
@@ -217,12 +246,19 @@ func (m Model) hexGridRow(i int) string {
 		return ""
 	}
 	row := m.hexRows[i]
+	preview, havePreview := m.hexEditPreview()
 	var segs []sqlSeg
 	segs = append(segs, sqlSeg{text: fmt.Sprintf("%08x  ", m.hexOff+int64(i)*int64(per))})
 	for c := 0; c < per; c++ {
 		text := "   "
 		if c < len(row) {
-			text = fmt.Sprintf("%02x ", row[c])
+			b := row[c]
+			if havePreview && i == m.hexRow && c == m.hexCol {
+				// The two typed digits preview in place of the old byte; Esc
+				// restores the real one without touching anything.
+				b = preview
+			}
+			text = fmt.Sprintf("%02x ", b)
 		}
 		kind := 0
 		if i == m.hexRow && c == m.hexCol {
@@ -234,7 +270,11 @@ func (m Model) hexGridRow(i int) string {
 	for c := 0; c < per; c++ {
 		text := " "
 		if c < len(row) {
-			text = m.hexASCII(row[c])
+			b := row[c]
+			if havePreview && i == m.hexRow && c == m.hexCol {
+				b = preview
+			}
+			text = m.hexASCII(b)
 		}
 		kind := 0
 		if i == m.hexRow && c == m.hexCol {
@@ -293,7 +333,10 @@ func hexSizeText(n int64) string {
 	}
 }
 
-func (m *Model) handleHex(s string, _ tea.KeyPressMsg) tea.Cmd {
+func (m *Model) handleHex(s string, msg tea.KeyPressMsg) tea.Cmd {
+	if m.hexEditMode {
+		return m.handleHexEdit(s, msg)
+	}
 	switch m.paneCmd("hex", s) {
 	case "hex.close":
 		m.closeHex()
@@ -315,8 +358,198 @@ func (m *Model) handleHex(s string, _ tea.KeyPressMsg) tea.Cmd {
 		m.hexGotoRow(0)
 	case "hex.bottom":
 		m.hexEnd()
+	case "hex.edit":
+		m.beginHexEdit()
 	case paneUnbound:
 		return nil
 	}
 	return nil
+}
+
+// ---- Byte editing: the edit is a Change, never a direct write ----
+
+// hexEditMaxBytes caps a byte edit: a Change carries the whole file as Orig
+// and New (that is what the Applier validates and rewrites), while the hex
+// viewer itself reads a blob one page at a time. Past the cap the grid stays
+// a viewer rather than turning one keystroke into a whole-file load.
+const hexEditMaxBytes = 64 << 20
+
+// beginHexEdit starts the two-digit editor on the cursor byte. Nothing is
+// written here: a commit builds a Change and sends it through the agent diff
+// review, so the hex grid is not a second write path.
+func (m *Model) beginHexEdit() {
+	if !m.hexOpen || m.hexReader == nil {
+		return
+	}
+	if m.hexReader.Size() > hexEditMaxBytes {
+		m.msg = m.t("hex.edit_too_big", hexSizeText(hexEditMaxBytes))
+		return
+	}
+	if m.hexRow < 0 || m.hexRow >= len(m.hexRows) || m.hexCol < 0 || m.hexCol >= len(m.hexRows[m.hexRow]) {
+		return
+	}
+	m.hexEditMode = true
+	m.hexEditDigits = ""
+}
+
+func (m *Model) cancelHexEdit() {
+	m.hexEditMode = false
+	m.hexEditDigits = ""
+}
+
+// hexEditPreview is the byte the two typed digits name while the editor is
+// open, so the grid paints what is about to become a Change.
+func (m Model) hexEditPreview() (byte, bool) {
+	if !m.hexEditMode || len(m.hexEditDigits) != 2 {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(m.hexEditDigits, 16, 8)
+	if err != nil {
+		return 0, false
+	}
+	return byte(v), true
+}
+
+// hexEditBottom is the prompt row while the two-digit editor is open.
+func (m Model) hexEditBottom() string {
+	per := max(1, m.hexPerRow)
+	at := m.hexOff + int64(m.hexRow*per+m.hexCol)
+	if m.hexRow < 0 || m.hexRow >= len(m.hexRows) || m.hexCol < 0 || m.hexCol >= len(m.hexRows[m.hexRow]) {
+		return m.hexBottom()
+	}
+	old := m.hexRows[m.hexRow][m.hexCol]
+	typed := m.hexEditDigits
+	if typed == "" {
+		typed = "__"
+	}
+	line := fmt.Sprintf(m.t("hex.edit_line"), at, old, typed)
+	return truncateCell(line, m.width)
+}
+
+// hexDigit accepts one hex digit in either case. Anything else — a chord
+// name, an arrow, a printable that is not 0-9a-f — is refused rather than
+// guessed at.
+func hexDigit(s string) (string, bool) {
+	if len(s) != 1 {
+		return "", false
+	}
+	switch c := s[0]; {
+	case c >= '0' && c <= '9', c >= 'a' && c <= 'f':
+		return s, true
+	case c >= 'A' && c <= 'F':
+		return strings.ToLower(s), true
+	}
+	return "", false
+}
+
+// handleHexEdit drives the byte editor: two hex digits fill the byte, Enter
+// commits, Esc/x cancels, Backspace erases. Digits arrive as typed text
+// (msg.Text), so the editor works in any keyboard layout; the command keys
+// are pane commands like any other pane's.
+func (m *Model) handleHexEdit(s string, msg tea.KeyPressMsg) tea.Cmd {
+	switch m.paneCmd("hex-edit", s) {
+	case "hex-edit.commit":
+		return m.hexEditCommit()
+	case "hex-edit.cancel":
+		m.cancelHexEdit()
+	case "hex-edit.erase":
+		if n := len(m.hexEditDigits); n > 0 {
+			m.hexEditDigits = m.hexEditDigits[:n-1]
+		}
+	case paneUnbound:
+		return nil
+	default:
+		text := msg.Text
+		if text == "" {
+			text = s
+		}
+		if d, ok := hexDigit(text); ok && len(m.hexEditDigits) < 2 {
+			m.hexEditDigits += d
+		}
+	}
+	return nil
+}
+
+// hexEditCommit turns the two typed digits into a binary Change and opens the
+// agent review on it. The file is not written here: the change waits for the
+// human's y in the review and lands through the same atomic Applier every
+// other agent edit uses.
+func (m *Model) hexEditCommit() tea.Cmd {
+	if len(m.hexEditDigits) != 2 {
+		m.msg = m.t("hex.edit_need_two")
+		return nil
+	}
+	v, err := strconv.ParseUint(m.hexEditDigits, 16, 8)
+	if err != nil {
+		m.msg = m.t("hex.edit_need_two")
+		return nil
+	}
+	value := byte(v)
+	per := max(1, m.hexPerRow)
+	offset := m.hexOff + int64(m.hexRow*per+m.hexCol)
+	rel := m.relPath(m.hexPath)
+	if filepath.IsAbs(rel) || strings.HasPrefix(filepath.ToSlash(rel), "..") {
+		m.msg = m.t("hex.edit_outside")
+		return nil
+	}
+	ch, err := hexByteChange(m.hexPath, offset, value)
+	if err != nil {
+		m.msg = m.t("hex.edit_fail", err.Error())
+		return nil
+	}
+	old := ch.Orig[int(offset)]
+	if old == value {
+		m.cancelHexEdit()
+		m.msg = m.t("hex.edit_same", old)
+		return nil
+	}
+	ch.Path = rel
+	m.cancelHexEdit()
+	var cmd tea.Cmd
+	if m.agentQueue == nil {
+		cmd = m.ensureAgent()
+	}
+	prompt := fmt.Sprintf("hex edit: %s @ %#x %02x -> %02x", rel, offset, old, value)
+	task := m.agentQueue.EnqueueReview(prompt, []agent.Change{ch})
+	m.startAgentReview(task.ID)
+	return cmd
+}
+
+// hexByteChange reads the file and returns the binary Change replacing one
+// byte. The caller sets Path to the project-relative form the review and the
+// Applier use; Orig is the exact disk content.
+func hexByteChange(path string, offset int64, value byte) (agent.Change, error) {
+	if offset < 0 {
+		return agent.Change{}, fmt.Errorf("offset %d out of range", offset)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return agent.Change{}, err
+	}
+	if info.Size() > hexEditMaxBytes {
+		return agent.Change{}, fmt.Errorf("file is %s (cap %s)", hexSizeText(info.Size()), hexSizeText(hexEditMaxBytes))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return agent.Change{}, err
+	}
+	if offset >= int64(len(data)) {
+		return agent.Change{}, fmt.Errorf("offset %#x is past the end of the file (%d bytes)", offset, len(data))
+	}
+	next := append([]byte(nil), data...)
+	next[int(offset)] = value
+	return agent.Change{Path: path, Orig: string(data), New: string(next), Binary: true}, nil
+}
+
+// sameHexPath compares two blob paths for the same file: case-insensitively
+// on Windows, where the filesystem is.
+func sameHexPath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

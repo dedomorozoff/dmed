@@ -654,8 +654,9 @@ type Model struct {
 	tblTotal  int // -1 until the file has been counted
 	tblErr    string
 
-	// Hex viewer (read-only): a window into a binary file, read with ReadAt so
-	// opening a blob costs one stat and one page, not a whole-file load.
+	// Hex viewer: a window into a binary file, read with ReadAt so opening a
+	// blob costs one stat and one page, not a whole-file load. `e` edits the
+	// cursor byte through the agent diff review, never by writing here.
 	hexOpen   bool
 	hexPath   string
 	hexReader *hexview.Reader
@@ -665,6 +666,10 @@ type Model struct {
 	hexCol    int   // cursor byte within the row
 	hexPerRow int
 	hexErr    string
+	// The hex byte editor: two hex digits type the new value of the byte
+	// under the cursor, and Enter sends it through the agent diff review.
+	hexEditMode   bool
+	hexEditDigits string
 
 	// Bottom terminal panel (real PTY + ANSI screen state)
 	termOpen     bool

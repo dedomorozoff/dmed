@@ -248,7 +248,10 @@ func (m Model) contextBottomRow() string {
 		return m.diffBottom()
 	} else if m.tblOpen {
 		return m.tableBottom()
-	} else if m.hexOpen {
+	} else if m.hexOpen && !m.agentReviewMode {
+		if m.hexEditMode {
+			return m.hexEditBottom()
+		}
 		return m.hexBottom()
 	} else if m.sqlOpen {
 		switch {
@@ -355,7 +358,7 @@ func (m Model) View() tea.View {
 		rows = append(rows, m.sqliteViewRows(h)...)
 	} else if m.tblOpen {
 		rows = append(rows, m.tableViewRows(h)...)
-	} else if m.hexOpen {
+	} else if m.hexOpen && !m.agentReviewMode {
 		rows = append(rows, m.hexViewRows(h)...)
 	} else if m.gitOpen && (m.gitMode == gitModeStatus || m.gitMode == gitModeLog) && len(m.diffRows) > 0 {
 		// Inline diff preview: show side-by-side diff of selected file/commit

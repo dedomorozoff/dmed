@@ -365,7 +365,8 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "table.top", chords: []string{"home", "g"}},
 		{act: "table.bottom", chords: []string{"end", "G"}},
 	},
-	// The hex viewer: read-only window into a binary file.
+	// The hex viewer: window into a binary file. e edits the byte under the
+	// cursor; the edit itself goes through the agent diff review.
 	"hex": {
 		{act: "hex.close", chords: []string{"esc", "q"}, flags: protected},
 		{act: "hex.up", chords: []string{"up", "k"}},
@@ -376,6 +377,15 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "hex.page-down", chords: []string{"pgdown"}},
 		{act: "hex.top", chords: []string{"home", "g"}},
 		{act: "hex.bottom", chords: []string{"end", "G"}},
+		{act: "hex.edit", chords: []string{"e"}},
+	},
+	// The hex byte editor: two hex digits fill the byte under the cursor.
+	// It is its own pane (like sqlite-edit) so Esc cancels the edit rather
+	// than closing the grid, and typing a digit is not a command.
+	"hex-edit": {
+		{act: "hex-edit.commit", chords: []string{"enter"}},
+		{act: "hex-edit.cancel", chords: []string{"x", "esc", "ctrl+c"}, flags: protected},
+		{act: "hex-edit.erase", chords: []string{"backspace"}, flags: protected},
 	},
 	// park-ask
 	// park-mode

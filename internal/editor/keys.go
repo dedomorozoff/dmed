@@ -1231,7 +1231,10 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.tblOpen {
 		return m.handleTable(s, msg), true
 	}
-	if m.hexOpen {
+	// A hex edit opens the agent review without closing the grid: the
+	// review takes the keyboard (and the screen) while both are true, and the
+	// grid is still there, untouched, when the review ends.
+	if m.hexOpen && !m.agentReviewMode {
 		return m.handleHex(s, msg), true
 	}
 	if m.agentReviewMode {

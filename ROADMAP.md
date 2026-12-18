@@ -1375,11 +1375,16 @@ point of writing them down is not to plan the same work twice.
       editor reuses the grid painter and shared status row, and nothing in the
       view can write — the status line names the byte offset, not a text
       position.
-- [ ] **Byte editing in the hex grid** — the second half and a new write path,
-      deliberately not shipped with the viewer. A byte change must become a
-      `Change` with its `Orig`, applied atomically by `agent.Applier` and
-      reviewed in the diff view; a hex grid must not become a second way to
-      write files behind the review gate.
+- [x] **Byte editing in the hex grid.** Done 2026-12-18: `e` opens a two-digit
+      byte editor on the cursor byte (`Esc`/`x` cancels, `Backspace` erases).
+      Enter reads the exact disk bytes, builds a `Change{Binary: true}` with
+      one byte replaced and enqueues it through `Queue.EnqueueReview` (no
+      model request, no worker wake), then opens the existing agent diff
+      review as offset/old/new byte rows. `Applier.Validate` compares binary
+      bytes exactly, the task store base64-encodes them, and accept applies
+      atomically, commits and reloads the grid at the same cursor; reject
+      leaves the file and the grid untouched. Edits are capped at 64 MiB, must
+      stay inside the project root and cannot be a no-op byte.
 - [ ] **journald and structured-log viewer** — `journalctl -o json` and a JSONL
       file read through one streaming parser: a level filter, a field filter and
       a substring query, plus a follow mode that appends while the journal or the

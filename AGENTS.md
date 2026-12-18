@@ -486,10 +486,16 @@ The code is split into focused internal packages:
   `Change.Orig` still matches on-disk content (stale patches reject the whole
   series) and writes all-or-nothing with rollback; `commit.go` turns an
   approved, applied series into a single git commit. See `model.go` for the
-  `Task`/`Change`/`Status` lifecycle. `subagent.go` adds a delegated task
-  (`Task.Kind = sub`, `Queue.EnqueueSub`): its own tool loop driven by a
-  `ToolExecutor` the editor supplies, reviewed through the very same panel and
-  Applier, so delegation cannot become a back door around review.
+  `Task`/`Change`/`Status` lifecycle. `Change.Binary` marks a blob edit:
+  `Applier.Validate` compares its bytes exactly (no whitespace tolerance), the
+  diff review renders it as byte rows, and `Change.MarshalJSON`/`UnmarshalJSON`
+  base64-encode `Orig`/`New` so `.dmed_agent.json` cannot corrupt invalid
+  UTF-8. `Queue.EnqueueReview` adds an already-reviewed human change (the hex
+  edit) in `StatusReview` without waking a worker. `subagent.go` adds a
+  delegated task (`Task.Kind = sub`, `Queue.EnqueueSub`): its own tool loop
+  driven by a `ToolExecutor` the editor supplies, reviewed through the very
+  same panel and Applier, so delegation cannot become a back door around
+  review.
 - `internal/ai/` — LLM providers: `provider.go` interface, `ollama.go`
   (local), `openai.go` (OpenAI-compatible, SSE streaming). `[ai]` config.
   `Config.APIPath`/`ModelsPath` exist because "OpenAI-compatible" does not mean
@@ -608,8 +614,14 @@ The code is split into focused internal packages:
   open is one `Stat` plus one page read, so a blob never loads whole. The
   editor's `hex_view.go` paints offsets, bytes and an ASCII gutter from that
   window; arrows walk bytes and wrap rows, paging seeks to an absolute row and
-  End shows the last screen. It is read-only by construction — a byte edit
-  would have to become a `Change` and pass diff review before it can write.
+  End shows the last screen. `e` opens a two-digit byte editor on the cursor
+  byte; Enter builds a binary `agent.Change` (whole-file `Orig`/`New`, capped
+  at 64 MiB, project-relative path) and enqueues it with
+  `Queue.EnqueueReview` — no worker is woken, nothing is sent to the model —
+  then opens the existing agent diff review, which paints the change as
+  offset/old/new byte rows. The grid never writes: accept goes through the
+  atomic `Applier`, reloads the reader at the preserved cursor and keeps the
+  grid in front; reject leaves both the file and the grid untouched.
 - `internal/imgprev/` — TUI-free ASCII terminal preview of images (no TUI
   imports): decodes png/jpeg/gif, renders half-blocks (`▀`, two pixels per
   cell, box-average samples, terminal colour profile via charmbracelet, ASCII

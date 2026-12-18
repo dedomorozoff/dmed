@@ -160,10 +160,20 @@ func (a *Applier) Validate(changes []Change) error {
 		if err != nil {
 			return fmt.Errorf("change %d (%s): cannot read current content: %w", i, c.Path, err)
 		}
-		if !exists && normalize(c.Orig) != "" {
+		// A binary change is whole-file bytes: the whitespace tolerance the
+		// text path allows must not apply — trimming a blob's first or last
+		// 0x20/0x0a would let a stale file pass validation and then drop that
+		// difference when New is written.
+		origNonEmpty := normalize(c.Orig) != ""
+		stale := normalize(cur) != normalize(c.Orig)
+		if c.Binary {
+			origNonEmpty = c.Orig != ""
+			stale = cur != c.Orig
+		}
+		if !exists && origNonEmpty {
 			return fmt.Errorf("change %d (%s): file does not exist but the patch carries original content; refusing to apply", i, c.Path)
 		}
-		if normalize(cur) != normalize(c.Orig) {
+		if stale {
 			return fmt.Errorf("change %d (%s): file content no longer matches agent's snapshot; refusing to apply (stale patch)", i, c.Path)
 		}
 	}
