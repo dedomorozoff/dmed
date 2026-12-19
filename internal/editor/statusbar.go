@@ -355,7 +355,6 @@ func (m Model) paneStatusBar(paneIdx int) string {
 	if active {
 		left = statusHiStyle.Render(mark)
 	}
-	left += m.aiBoundaryMarker()
 
 	fill := m.paneTotalWidth(paneIdx) - lipgloss.Width(left) - lipgloss.Width(rightBar)
 	if fill < 0 {

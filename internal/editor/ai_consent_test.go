@@ -142,9 +142,6 @@ func TestConsentLocalPinsOllamaAndBlocksCloud(t *testing.T) {
 	if m.tryFreeFallback() {
 		t.Fatal("local boundary must never engage the public keyless fallback")
 	}
-	if got := stripANSI(m.statusBar()); !strings.Contains(got, "AI:LOCAL") {
-		t.Fatalf("status bar missing local boundary marker: %q", got)
-	}
 }
 
 func TestConsentOwnOpensPreferencesAndStaysBlockedUntilConfigured(t *testing.T) {
@@ -210,31 +207,34 @@ func TestUnansweredConsentBlocksRequests(t *testing.T) {
 	}
 }
 
-func TestBoundaryMarkerOnStatusBar(t *testing.T) {
+// The boundary is enforced on every request path and the chat keeps its own
+// CLOUD badge; the status bar is for editor state and must not carry a
+// permanent AI:LOCAL / AI:CLOUD chip, whatever the consent or provider says.
+func TestStatusBarHasNoAIBoundaryChip(t *testing.T) {
 	m, _ := freshConsentModel(t)
-	if got := stripANSI(m.statusBar()); strings.Contains(got, "AI:LOCAL") || strings.Contains(got, "AI:CLOUD") {
-		t.Fatalf("unanswered boundary must show no marker: %q", got)
+	check := func(state string) {
+		t.Helper()
+		for _, row := range []string{m.statusBar(), m.paneStatusBar(0)} {
+			if got := stripANSI(row); strings.Contains(got, "AI:LOCAL") || strings.Contains(got, "AI:CLOUD") {
+				t.Fatalf("%s: status bar shows an AI boundary chip: %q", state, got)
+			}
+		}
 	}
+	check("unanswered boundary")
 
 	m.cfg.AI.Consent = config.ConsentDemo
 	m.cfg.AI.Provider = config.PollinationsPreset().Name
 	m.cfg.AI.OllamaURL = config.PollinationsPreset().BaseURL
-	if got := stripANSI(m.statusBar()); !strings.Contains(got, "AI:CLOUD") {
-		t.Fatalf("demo boundary marker missing: %q", got)
-	}
+	check("demo boundary")
 
 	m.cfg.AI.Consent = config.ConsentLocal
 	m.cfg.AI.Provider = "Ollama (local)"
 	m.cfg.AI.OllamaURL = config.DefaultOllamaURL
-	if got := stripANSI(m.statusBar()); !strings.Contains(got, "AI:LOCAL") {
-		t.Fatalf("local boundary marker missing: %q", got)
-	}
+	check("local boundary")
 
-	// The fallback is always cloud, whatever the configured provider says.
+	// The fallback is always cloud, but that belongs in the chat header only.
 	m.aiFallback = true
-	if got := stripANSI(m.statusBar()); !strings.Contains(got, "AI:CLOUD") {
-		t.Fatalf("fallback session must show the cloud marker: %q", got)
-	}
+	check("fallback session")
 }
 
 func TestConsentPanelRendersChoices(t *testing.T) {

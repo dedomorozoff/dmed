@@ -367,8 +367,9 @@ The code is split into focused internal packages:
   `AIConfig.EffectiveConsent`/`RequestAllowed` on every request path (chat,
   inline, fix, ghost, model pick, the agent runner's `consentProvider`),
   while an existing configured provider is its own answer. `DMED_AI_CONSENT`
-  skips the modal for scripted runs; the status bar keeps an `AI:LOCAL` /
-  `AI:CLOUD` chip visible; palette **AI: Data Boundary...** reopens it),
+  skips the modal for scripted runs; palette **AI: Data Boundary...** reopens
+  it; a keyless fallback session marks itself in the chat header, not in the
+  status bar),
   `model_pick.go` ("AI: Switch Model…": a generation-stamped
   provider list in the outline's panel shape; the pick lands on the chat model,
   `[ai] model` and the cached provider through the wizard's save, and a switch

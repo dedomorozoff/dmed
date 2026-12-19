@@ -15,9 +15,8 @@ import (
 // First-run AI consent. On a fresh install the editor asks once where AI
 // requests may go — local, the user's own provider, or the keyless public
 // demo — before any request leaves the machine. The answer is stored as
-// `[ai] consent` in the global config and stays visible as a boundary marker
-// on the status bar (AI:LOCAL / AI:CLOUD), not only as a badge inside the chat
-// panel the user may never have opened.
+// `[ai] consent` in the global config. The chat panel keeps its own CLOUD
+// badge while a keyless public provider is in use.
 //
 // The question is asked by MaybeAskAIConsent, which main.go calls after
 // editor.New. New() itself never opens the modal: model tests, golden screens
@@ -195,34 +194,6 @@ func (m Model) aiConsentBottom() string {
 		line += statusStyle.Render(strings.Repeat(" ", fill))
 	}
 	return line
-}
-
-// aiBoundaryLabel is the persistent status-bar mark of where AI requests go:
-// LOCAL when the configured endpoint is on this machine (Ollama, or an
-// OpenAI-compatible server on localhost/127.0.0.1/::1), CLOUD otherwise and
-// always for the keyless fallback. It returns "" only while the boundary is
-// unanswered (untouched config, no consent), which is the bare Model a unit
-// test or golden screen builds; a real launch answers the question first.
-func (m Model) aiBoundaryLabel() string {
-	if m.cfg.AI.EffectiveConsent() == "" {
-		return ""
-	}
-	if m.aiFallback {
-		return m.t("status.ai_cloud")
-	}
-	if m.cfg.AI.LocalEndpoint() {
-		return m.t("status.ai_local")
-	}
-	return m.t("status.ai_cloud")
-}
-
-// aiBoundaryMarker is the painted chip for the status bar.
-func (m Model) aiBoundaryMarker() string {
-	label := m.aiBoundaryLabel()
-	if label == "" {
-		return ""
-	}
-	return statusHiStyle.Render(" " + label + " ")
 }
 
 // consentProvider guards a provider that runs outside the UI-thread request

@@ -1268,10 +1268,11 @@ point of writing them down is not to plan the same work twice.
       existing configured provider is accepted as its own answer (upgrade
       inference) instead of asking again. `Esc` does not dismiss the question
       (Ctrl+C quits); `DMED_AI_CONSENT=demo|local|own` skips it for scripted
-      runs (the TUI harness pins `demo`). A chip on the status bar keeps the
-      boundary visible outside the chat panel: `AI:LOCAL` / `AI:CLOUD`
-      (always `AI:CLOUD` during the keyless fallback), plus the palette
-      command **AI: Data Boundary...** to reopen the question.
+      runs (the TUI harness pins `demo`), plus the palette command **AI: Data
+      Boundary...** to reopen the question. The `AI:LOCAL` / `AI:CLOUD`
+      status-bar chip originally recorded here was removed 2026-12-19: the
+      status bar is for editor state, and a keyless fallback session marks
+      itself in the chat header.
 - [x] **Deterministic diff and undo.** `agent.Applier` validates every
       `Change.Orig` against the bytes on disk, refuses the whole series when one
       moved, applies all-or-nothing with rollback, and `undoLastAgentApply`

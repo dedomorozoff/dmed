@@ -3402,7 +3402,6 @@ func (m Model) statusBar() string {
 	// The active file name already lives in the tab bar, so the status line
 	// only carries the icon strip, the split marker and the git branch.
 	left := m.statusIconsString()
-	left += m.aiBoundaryMarker()
 	if m.layout != splitNone {
 		left += statusHiStyle.Render(fmt.Sprintf(" [%d] ", m.activePane+1))
 	}
