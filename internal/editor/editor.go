@@ -70,19 +70,19 @@ type tab struct {
 	blame         []vcs.BlameLine // git blame of HEAD lines; nil = not computed
 	lineEnding    string          // "lf" or "crlf"
 	encoding      string          // "utf-8", "utf-16le", "utf-16be", "latin-1"
-	wrapSegs    []wrapSeg
-	wrapW       int
-	wrapTabW    int
-	wrapChanges uint64
-	wrapBuf     *buffer.Buffer
-	foldCached  []foldRange   // indentation fold blocks, cached like wrapSegs
-	foldParents map[int]int   // block start -> enclosing block start (-1 at top level)
-	foldChanges uint64        // buffer change counter the cache was built from
-	foldTabW    int
-	foldBuf     *buffer.Buffer // buffer the cache was built from
-	folds       map[int]bool   // folded block start lines; nil = nothing folded
-	img           *imageView   // a picture tab: decoded frames, nil = plain text
-	md            *mdView      // a Markdown tab rendered instead of shown: nil = source
+	wrapSegs      []wrapSeg
+	wrapW         int
+	wrapTabW      int
+	wrapChanges   uint64
+	wrapBuf       *buffer.Buffer
+	foldCached    []foldRange // indentation fold blocks, cached like wrapSegs
+	foldParents   map[int]int // block start -> enclosing block start (-1 at top level)
+	foldChanges   uint64      // buffer change counter the cache was built from
+	foldTabW      int
+	foldBuf       *buffer.Buffer // buffer the cache was built from
+	folds         map[int]bool   // folded block start lines; nil = nothing folded
+	img           *imageView     // a picture tab: decoded frames, nil = plain text
+	md            *mdView        // a Markdown tab rendered instead of shown: nil = source
 	delimMatch    buffer.DelimiterMatch
 	hasDelimMatch bool
 	// modSeen is the buffer change counter the buffer:modified publication
