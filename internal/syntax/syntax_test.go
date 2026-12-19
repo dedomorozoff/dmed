@@ -27,8 +27,8 @@ func TestHighlightTokensAndStyles(t *testing.T) {
 	h := New("monokai")
 	code := "package main\n"
 	hl := h.HighlightBuffer("main.go", code)
-	if len(hl) != 2 { // the text ends with a newline, so there is an empty line
-		t.Fatalf("expected 2 lines, got %d", len(hl))
+	if len(hl) != 1 { // one buffer line; the trailing newline is not a line
+		t.Fatalf("expected 1 line, got %d", len(hl))
 	}
 	line := hl[0]
 	if len(line) != len([]rune("package main")) {

@@ -43,11 +43,28 @@ func (m Model) sidebarOn() bool {
 	return m.treeVisible && m.width >= treeMinWidth
 }
 
-// toggleTree is the sidebar's binary show/hide. It used to have a middle
-// state — visible but unfocused — so the first press only moved the keyboard
-// focus and the panel disappeared on the second; that made Ctrl+B feel broken
-// on any startup that already had the tree up. Now every press changes the
-// screen: hidden shows (and focuses), visible hides.
+// FocusTreeOnStart moves keyboard focus to the project tree when the editor
+// was opened on a project but no file was opened (a single empty untitled
+// tab). Used by the CLI so `dmed` and `dmed <folder>` land in the file picker.
+func (m *Model) FocusTreeOnStart() {
+	if m.root == "" || m.treeFocus {
+		return
+	}
+	if len(m.tabs) != 1 || m.tabs[0].path != "" {
+		return
+	}
+	m.treeVisible = true
+	m.treeFocus = true
+	m.rebuildTree()
+}
+
+// toggleTree switches the project panel: hidden -> show and focus; visible but
+// unfocused -> move keyboard focus into it; visible and focused -> hide.
+//
+// The visible-but-unfocused state exists at startup (the editor keeps typing
+// focus) and after returning from the tree to the editor. Focusing it is a
+// real screen change (the panel border/selection becomes active), so the old
+// "press once did nothing, press twice hid" trap does not come back.
 //
 // While the Git panel is open the same chord is the switch back to the tree,
 // not a hide: it closes Git and reveals the sidebar in one motion, so a user
@@ -66,14 +83,18 @@ func (m *Model) toggleTree() {
 	m.gitFocus = false
 	m.chatFocus = false
 	m.runFocus = false
-	if m.treeVisible {
-		m.treeVisible = false
-		m.treeFocus = false
+	if !m.treeVisible {
+		m.treeVisible = true
+		m.treeFocus = true
+		m.rebuildTree()
 		return
 	}
-	m.treeVisible = true
-	m.treeFocus = true
-	m.rebuildTree()
+	if !m.treeFocus {
+		m.treeFocus = true
+		return
+	}
+	m.treeVisible = false
+	m.treeFocus = false
 }
 
 func (m *Model) rebuildTree() {

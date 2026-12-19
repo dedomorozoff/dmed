@@ -125,17 +125,11 @@ func TestSidebarFocusLifecycle(t *testing.T) {
 	if m.treeFocus {
 		t.Fatal("tree starts unfocused")
 	}
-	// Ctrl+B when the sidebar is already showing hides it — the chord is a
-	// binary toggle, so every press changes the screen.
-	m = press(m, tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
-	if m.treeVisible {
-		t.Fatal("ctrl+b on a visible sidebar must hide it")
-	}
-	// Coming back it shows and focuses in one press, so the keyboard lands
-	// on the tree without a second invisible press.
+	// Ctrl+B when the sidebar is visible but unfocused moves the keyboard into
+	// it. Esc/Tab return to the editor without hiding the panel.
 	m = press(m, tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
 	if !m.treeVisible || !m.treeFocus {
-		t.Fatalf("ctrl+b on a hidden sidebar must show and focus it: visible=%v focus=%v", m.treeVisible, m.treeFocus)
+		t.Fatalf("ctrl+b on a visible unfocused sidebar must focus it: visible=%v focus=%v", m.treeVisible, m.treeFocus)
 	}
 	typeStr(m, "zzz")
 	if m.tabs[0].buf.Text() != "\n" {
@@ -149,15 +143,18 @@ func TestSidebarFocusLifecycle(t *testing.T) {
 	if m.tabs[0].buf.Text() != "hi\n" {
 		t.Fatal("typing after esc must edit buffer")
 	}
-	// With focus out and the panel still visible, the next press hides it
-	// rather than silently re-focusing it.
+	// Focused -> hide. Hidden -> show and focus.
+	m = press(m, tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
+	if !m.treeVisible || !m.treeFocus {
+		t.Fatalf("ctrl+b must refocus a visible unfocused sidebar: visible=%v focus=%v", m.treeVisible, m.treeFocus)
+	}
 	m = press(m, tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
 	if m.treeVisible {
-		t.Fatal("ctrl+b must hide a visible sidebar even when it is unfocused")
+		t.Fatal("ctrl+b on a focused sidebar must hide it")
 	}
-	v := m.View()
-	if strings.Contains(v.Content, "▸ sub") {
-		t.Fatal("hidden sidebar must not render")
+	m = press(m, tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
+	if !m.treeVisible || !m.treeFocus {
+		t.Fatalf("ctrl+b on a hidden sidebar must show and focus it: visible=%v focus=%v", m.treeVisible, m.treeFocus)
 	}
 }
 

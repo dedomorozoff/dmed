@@ -38,10 +38,21 @@ func run() (err error) {
 			err = fmt.Errorf("internal error: %v\n%s", r, debug.Stack())
 		}
 	}()
-	model := editor.New(os.Args[1:]...)
+	args := os.Args[1:]
+	if len(args) == 0 {
+		// No file given: open the current directory as a project so the tree
+		// is ready to pick a file from.
+		if cwd, err := os.Getwd(); err == nil {
+			args = []string{cwd}
+		} else {
+			args = []string{"."}
+		}
+	}
+	model := editor.New(args...)
 	model.ApplyTerminalCompat()
 	model.EnableLSPOnOpen()
 	model.Version = version
+	model.FocusTreeOnStart()
 	model.MaybeAskAIConsent()
 
 	// Enable Win32 input mode on terminals that support it (Windows Terminal / ConPTY),

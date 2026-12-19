@@ -324,6 +324,14 @@ func highlightThrough(lexer chroma.Lexer, text string, fn func(line HighlightedL
 			}
 		}
 	}
+	// A trailing '\n' produced one last empty segment (the "line after" the
+	// terminal newline). The buffer does not count it as a line, and emitting
+	// it makes the highlight one line longer than buf.LineCount() on every
+	// newline-terminated file — which the editor reads as a line-count
+	// mismatch and clears the cache on every keystroke.
+	if strings.HasSuffix(text, "\n") {
+		return
+	}
 	fn(curLine)
 }
 

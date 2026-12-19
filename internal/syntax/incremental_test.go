@@ -134,14 +134,15 @@ func TestIncrementalEmptyAndTrailing(t *testing.T) {
 	h := New("monokai")
 	file := "a.go"
 	ic := NewIncremental()
-	// Empty text: one empty line (strings.Split semantics).
+	// Empty text: one empty line.
 	got, _ := ic.Update(file, "", h)
 	if len(got) != 1 {
 		t.Fatalf("empty text: %d lines, want 1", len(got))
 	}
-	// Trailing newline: a final empty line, the shape HighlightBuffer has.
+	// Trailing newline is the line terminator, not a phantom extra line: the
+	// result matches buffer.LineCount().
 	got, _ = ic.Update(file, "a\n", h)
-	if len(got) != 2 || len(got[0]) != 1 {
-		t.Fatalf("trailing newline: %d lines, want 2 with a 1-token first line", len(got))
+	if len(got) != 1 || len(got[0]) != 1 {
+		t.Fatalf("trailing newline: %d lines, want 1 with a 1-token line", len(got))
 	}
 }

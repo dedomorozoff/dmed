@@ -70,15 +70,17 @@ type tab struct {
 	blame         []vcs.BlameLine // git blame of HEAD lines; nil = not computed
 	lineEnding    string          // "lf" or "crlf"
 	encoding      string          // "utf-8", "utf-16le", "utf-16be", "latin-1"
-	wrapSegs      []wrapSeg
-	wrapW         int
-	wrapTabW      int
-	wrapText      string
-	foldCached    []foldRange // indentation fold blocks, cached like wrapSegs
-	foldParents   map[int]int // block start -> enclosing block start (-1 at top level)
-	foldText      string
-	foldTabW      int
-	folds         map[int]bool // folded block start lines; nil = nothing folded
+	wrapSegs    []wrapSeg
+	wrapW       int
+	wrapTabW    int
+	wrapChanges uint64
+	wrapBuf     *buffer.Buffer
+	foldCached  []foldRange   // indentation fold blocks, cached like wrapSegs
+	foldParents map[int]int   // block start -> enclosing block start (-1 at top level)
+	foldChanges uint64        // buffer change counter the cache was built from
+	foldTabW    int
+	foldBuf     *buffer.Buffer // buffer the cache was built from
+	folds       map[int]bool   // folded block start lines; nil = nothing folded
 	img           *imageView   // a picture tab: decoded frames, nil = plain text
 	md            *mdView      // a Markdown tab rendered instead of shown: nil = source
 	delimMatch    buffer.DelimiterMatch
@@ -187,14 +189,15 @@ func (t *tab) getSyntaxLines() []syntax.HighlightedLine {
 // tabWrap returns the wrap segments for the tab at the given content width:
 // one segment per screen row. In non-wrap mode this is one full-line segment
 // per buffer line; callers only enable segmentation when the pane wraps.
-// Results are cached and invalidated automatically when the text, content
-// width, or tab width changes.
+// Results are cached by the buffer's change counter, the buffer pointer and
+// the widths — not the buffer text, which would copy the whole file on every
+// check.
 func (t *tab) tabWrap(contentW, tabW int) []wrapSeg {
-	text := t.buf.Text()
-	if t.wrapSegs != nil && t.wrapW == contentW && t.wrapTabW == tabW && t.wrapText == text {
+	changes := t.buf.Changes()
+	if t.wrapSegs != nil && t.wrapBuf == t.buf && t.wrapChanges == changes && t.wrapW == contentW && t.wrapTabW == tabW {
 		return t.wrapSegs
 	}
-	var segs []wrapSeg
+	segs := make([]wrapSeg, 0, t.buf.LineCount())
 	for ln := 0; ln < t.buf.LineCount(); ln++ {
 		line := t.buf.LineAt(ln)
 		var exp []rune
@@ -212,7 +215,8 @@ func (t *tab) tabWrap(contentW, tabW int) []wrapSeg {
 	t.wrapSegs = segs
 	t.wrapW = contentW
 	t.wrapTabW = tabW
-	t.wrapText = text
+	t.wrapChanges = changes
+	t.wrapBuf = t.buf
 	return segs
 }
 

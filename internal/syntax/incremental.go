@@ -78,6 +78,12 @@ func (ic *Incremental) Update(filename, text string, hl *Highlighter) (out []Hig
 	defer ic.mu.Unlock()
 
 	newLines := strings.Split(text, "\n")
+	// Match buffer.LineCount(): the empty segment after a terminal newline is
+	// not a line. Keeping it would make the highlight one line longer than the
+	// buffer on every newline-terminated file.
+	if strings.HasSuffix(text, "\n") && len(newLines) > 0 {
+		newLines = newLines[:len(newLines)-1]
+	}
 	n := len(newLines)
 	newHashes := make([]uint64, n)
 	for i, ln := range newLines {
@@ -169,7 +175,7 @@ func (ic *Incremental) Update(filename, text string, hl *Highlighter) (out []Hig
 			}
 		}
 	}
-	if !stopped {
+	if !stopped && !strings.HasSuffix(text, "\n") {
 		flush() // the last line has no trailing separator
 	}
 
