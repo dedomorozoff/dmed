@@ -60,7 +60,7 @@ fmt: ## Format all Go sources
 	gofmt -w .
 
 fmt-check: ## Fail if any Go source is not gofmt-clean
-	@out=$$(gofmt -l .); \
+	@out=$$(gofmt -l $$(git ls-files '*.go')); \
 	if [ -n "$$out" ]; then \
 		echo "not gofmt-clean:"; echo "$$out"; exit 1; \
 	fi
