@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"dmed/internal/buffer"
+	"dmed/internal/logview"
 )
 
 func TestFocusTreeOnStartFocusesTreeForEmptyProject(t *testing.T) {
@@ -25,6 +26,16 @@ func TestFocusTreeOnStartFocusesTreeForEmptyProject(t *testing.T) {
 	if !m.treeVisible || !m.treeFocus {
 		t.Fatalf("FocusTreeOnStart must focus tree on empty project: visible=%v focus=%v", m.treeVisible, m.treeFocus)
 	}
+	// Idempotent / no-op guards.
+	m.FocusTreeOnStart()
+	if !m.treeFocus {
+		t.Fatal("second FocusTreeOnStart must keep focus")
+	}
+	m2 := New()
+	m2.FocusTreeOnStart() // no root
+	if m2.treeFocus {
+		t.Fatal("no root must not focus tree")
+	}
 }
 
 func TestFocusTreeOnStartSkipsWhenFileOpen(t *testing.T) {
@@ -36,6 +47,26 @@ func TestFocusTreeOnStartSkipsWhenFileOpen(t *testing.T) {
 	m.FocusTreeOnStart()
 	if m.treeFocus {
 		t.Fatal("FocusTreeOnStart must not steal focus when a real file is open")
+	}
+}
+
+func TestTabHiddenOnlyForProjectPlaceholder(t *testing.T) {
+	m := New()
+	m.tabs = []tab{{buf: buffer.New(), path: ""}}
+	if m.tabHidden(0) {
+		t.Fatal("sole untitled tab must not be hidden")
+	}
+	m.root = "/proj"
+	m.tabs = []tab{{buf: buffer.New(), path: ""}, {buf: buffer.New(), path: "/proj/a.go"}}
+	if !m.tabHidden(0) {
+		t.Fatal("placeholder must be hidden when project has real tabs")
+	}
+	if m.tabHidden(1) {
+		t.Fatal("real tab must not be hidden")
+	}
+	m.root = ""
+	if m.tabHidden(0) {
+		t.Fatal("no root means no hidden placeholder")
 	}
 }
 
@@ -106,5 +137,18 @@ func TestSpecialViewsKeepSidebarInView(t *testing.T) {
 	}
 	if !strings.Contains(view, "│") {
 		t.Fatal("sidebar must remain visible in hex view")
+	}
+
+	// Log view goes through the same composed path.
+	m.closeHex()
+	m.logOpen = true
+	m.logPath = "app.log"
+	m.logRows = []logview.Record{{Time: "t", Level: logview.LevelInfo, Source: "s", Message: "hello"}}
+	view = m.View().Content
+	if !strings.Contains(view, "hello") {
+		t.Fatal("log view must render")
+	}
+	if !strings.Contains(view, "│") {
+		t.Fatal("sidebar must remain visible in log view")
 	}
 }
