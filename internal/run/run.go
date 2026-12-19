@@ -30,6 +30,15 @@ const (
 	maxLineBytes = 64 * 1024
 )
 
+// Exported bounds for the other bounded stream in the editor (internal/logview).
+// They are aliases, not a second set of numbers: "the run dock's bound" in the
+// roadmap is the same limit both panels must enforce.
+const (
+	RingLines    = ringLines
+	RingBytes    = ringBytes
+	MaxLineBytes = maxLineBytes
+)
+
 // Task is one run configuration: a name the user picks, the shell command, and
 // where the suggestion came from ("config", "go.mod", ...).
 type Task struct {

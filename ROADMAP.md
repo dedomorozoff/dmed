@@ -1386,7 +1386,7 @@ point of writing them down is not to plan the same work twice.
       atomically, commits and reloads the grid at the same cursor; reject
       leaves the file and the grid untouched. Edits are capped at 64 MiB, must
       stay inside the project root and cannot be a no-op byte.
-- [ ] **journald and structured-log viewer** — `journalctl -o json` and a JSONL
+- [x] **journald and structured-log viewer** — `journalctl -o json` and a JSONL
       file read through one streaming parser: a level filter, a field filter and
       a substring query, plus a follow mode that appends while the journal or the
       file grows. The bound is the run dock's: a ring of 2000 lines / 1 MiB that
@@ -1396,7 +1396,11 @@ point of writing them down is not to plan the same work twice.
       journal that answers nothing structured. The JSONL parser is the table's,
       one file over; what differs is the question — a dump is read as *data*
       (columns, paging, sort), a log as a *stream* (follow, filters, the ring),
-      and the two must not grow two readers.
+      and the two must not grow two readers. Done 2026-12-19: the palette opens
+      **Log: Open File…**, **Log: Follow Journal** and **Log: Journal Snapshot**
+      into a full-screen read-only panel; `f`, `/`, `=`, `l`, `x`, `d`, `o` and
+      `r` drive the stream, with generation-stamped wakes so a superseded source
+      cannot repaint the current one.
 - [x] **Markdown preview** — a tab that renders the file instead of showing its
       bytes: headings, lists, fenced code (painted by the highlighter already in
       the binary), tables, quotes, links. The README's promise is a bare server

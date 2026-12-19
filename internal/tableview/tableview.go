@@ -420,8 +420,8 @@ func (r *Reader) parse(index int, raw string) Row {
 
 func (r *Reader) parseJSON(raw string) Row {
 	cells := make([]string, len(r.columns))
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+	obj, ok := DecodeJSONObject(raw)
+	if !ok {
 		return Row{Cells: cells, Raw: raw, Irregular: true}
 	}
 	known := make(map[string]bool, len(r.columns))
@@ -435,10 +435,26 @@ func (r *Reader) parseJSON(raw string) Row {
 	}
 	for i, k := range r.columns {
 		if v, ok := obj[k]; ok {
-			cells[i] = clip(jsonCell(v))
+			cells[i] = clip(v)
 		}
 	}
 	return Row{Cells: cells, Raw: raw}
+}
+
+// DecodeJSONObject is the one JSONL record decoder shared with the log
+// viewer. A table reads the same fields as columns; a log keeps them as a map
+// so a filter matches a value rather than a painted line. Values are raw text
+// (strings unquoted), not clipped — clipping is the table's display choice.
+func DecodeJSONObject(raw string) (map[string]string, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil || obj == nil {
+		return nil, false
+	}
+	out := make(map[string]string, len(obj))
+	for k, v := range obj {
+		out[k] = jsonCell(v)
+	}
+	return out, true
 }
 
 func jsonCell(v json.RawMessage) string {

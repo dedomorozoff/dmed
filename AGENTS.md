@@ -6,7 +6,8 @@ Guidance for AI coding agents working on this repository.
 
 dmed is a terminal code editor (Bubbletea/TUI in Go) with AI agents as
 first-class participants. It is well past the original "single-file skeleton":
-milestones M0–M7 of [ROADMAP.md](ROADMAP.md) are done (version 0.11.1) — the
+milestones M0–M15 of [ROADMAP.md](ROADMAP.md) are done, and the Post-M15
+strategy is mostly landed (version 0.11.1) — the
 editor has splits, multi-cursor, rope-based buffers, syntax highlighting,
 file watching, git integration, AI chat/inline/ghost, a background agent
 queue with diff-review, LSP client (diagnostics, definition, rename, code
@@ -476,7 +477,9 @@ The code is split into focused internal packages:
   `Updates` is a one-slot wake, so a burst of lines collapses into one repaint.
   Stopping kills the process *tree* (`Setpgid` + negative-pid kill on Unix,
   `taskkill /T /F` on Windows) — otherwise a stopped `go test` leaves its
-  compiled children behind.
+  compiled children behind. `RingLines`/`RingBytes`/`MaxLineBytes` are exported
+  aliases of those limits for the log viewer: one bound, not two numbers that
+  drift apart.
 - `internal/agent/` — background AI agents (the project-rule core).
   `queue.go` — thread-safe task queue with progress/cancel; each worker
   registers its own `Wake()` channel (one Enqueue signals all of them, so a
@@ -602,9 +605,27 @@ The code is split into focused internal packages:
   offset per 512 records is what keeps a 2 GB dump opening as fast as a 2 KB one;
   the whole file is never materialized. Quoted fields are parsed, and a JSONL
   object with keys outside the discovered shape keeps its raw line rather than
-  being guessed into columns. The editor's `table_view.go` reuses the SQLite
-  grid painter and shared status row, and is read-only by construction — a
-  table grid must not become a second way to write a file behind review.
+  being guessed into columns. `DecodeJSONObject` is exported because the log
+  viewer answers the same JSONL question with different semantics; both readers
+  call it, so a value cannot mean one thing in a table and another in a log.
+  The editor's `table_view.go` reuses the SQLite grid painter and shared status
+  row, and is read-only by construction — a table grid must not become a second
+  way to write a file behind review.
+- `internal/logview/` — TUI-free streaming half of the structured-log viewer:
+  `Session` reads a JSONL file or `journalctl -o json` (executed directly with
+  fixed argv, not through a shell — stderr is discarded so its diagnostics do
+  not become log rows) and pushes parsed `Record`s into the run dock's bounded
+  ring. `Filter` matches parsed field values and a substring; `Snapshot` is a
+  fresh answer for the filter on screen, so changing a filter never discards
+  history. `Updates`/`Done` are the same one-slot wake and completion channels
+  the run dock uses, and `Stop` is safe twice. A file's unterminated tail is
+  rewound in follow mode instead of being pushed on every poll; rotation starts
+  over; an over-long line is clipped rather than ending the stream. `-o short`
+  output becomes a short `Record` and `Backend` says so, while an unrecognised
+  shape stays a raw row. The editor's `log_view.go` is a full-screen read-only
+  panel with its own generation-stamped wake: a stale source cannot repaint a
+  newer one, and its prompt is a separate pane so typed filter text never
+  reaches the buffer.
 - `internal/parquetview/` — TUI-free Parquet page reader: the footer is opened
   once, `SeekToRow` plus a bounded `Read` into a `map[string]any` answers one
   page, and top-level schema fields become the columns. Pure-Go parquet-go keeps

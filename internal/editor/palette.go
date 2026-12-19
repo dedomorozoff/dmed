@@ -58,6 +58,9 @@ func (m *Model) getPaletteCommands() []commandItem {
 		{id: "run_stop", title: "cmd.run_stop_t", desc: "cmd.run_stop_d", action: func(m *Model) tea.Cmd { m.stopRun(); return nil }},
 		{id: "run_close", title: "cmd.run_close_t", desc: "cmd.run_close_d", action: func(m *Model) tea.Cmd { m.closeRun(); return nil }},
 		{id: "run_open_loc", title: "cmd.run_loc_t", desc: "cmd.run_loc_d", action: func(m *Model) tea.Cmd { m.openRunLocation(); return nil }},
+		{id: "log_file", title: "cmd.log_file_t", desc: "cmd.log_file_d", action: func(m *Model) tea.Cmd { m.startLogPathPrompt(); return nil }},
+		{id: "log_journal", title: "cmd.log_journal_t", desc: "cmd.log_journal_d", action: func(m *Model) tea.Cmd { return m.openLogJournal(true) }},
+		{id: "log_journal_snap", title: "cmd.log_journal_snap_t", desc: "cmd.log_journal_snap_d", action: func(m *Model) tea.Cmd { return m.openLogJournal(false) }},
 		{id: "term_open_loc", title: "cmd.term_loc_t", desc: "cmd.term_loc_d", action: func(m *Model) tea.Cmd { m.openTerminalLocationAtCursor(); return nil }},
 		{id: "problems", title: "cmd.problems_t", desc: "cmd.problems_d", action: func(m *Model) tea.Cmd {
 			if m.problemsOpen {

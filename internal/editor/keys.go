@@ -1225,6 +1225,14 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.diffViewOpen {
 		return m.handleDiffView(s), true
 	}
+	// The log viewer owns its input row as well as the grid: a filter prompt
+	// must receive typed text instead of the editor's bindings.
+	if m.logOpen {
+		if m.logInput != logInputNone {
+			return m.handleLogInput(s, msg), true
+		}
+		return m.handleLog(s, msg), true
+	}
 	if m.sqlOpen {
 		return m.handleSqlite(s, msg), true
 	}

@@ -24,6 +24,7 @@ import (
 	"dmed/internal/events"
 	"dmed/internal/hexview"
 	"dmed/internal/i18n"
+	"dmed/internal/logview"
 	"dmed/internal/lsp"
 	"dmed/internal/mcp"
 	"dmed/internal/openpath"
@@ -653,6 +654,26 @@ type Model struct {
 	tblOffX   int // horizontal scroll in characters
 	tblTotal  int // -1 until the file has been counted
 	tblErr    string
+
+	// Structured-log viewer: journalctl -o json or a JSONL file read as a
+	// stream. The ring is bounded and filters look at parsed fields, so the
+	// panel never becomes a second way to read a table as columns.
+	logOpen   bool
+	logKind   logSourceKind
+	logPath   string
+	logFollow bool
+	logSess   *logview.Session
+	logGen    int
+	logSnap   logview.Snapshot
+	logRows   []logview.Record
+	logSel    int
+	logOff    int
+	logTail   bool
+	logDetail bool
+	logFilter logview.Filter
+	logInput  logInputKind
+	logBuf    []rune
+	logErr    string
 
 	// Hex viewer: a window into a binary file, read with ReadAt so opening a
 	// blob costs one stat and one page, not a whole-file load. `e` edits the
@@ -1749,6 +1770,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case runUpdateMsg:
 		return m, m.handleRunUpdate(msg)
+	case logUpdateMsg:
+		return m, m.handleLogUpdate(msg)
 	case wsDebounceMsg:
 		return m, m.handleWsDebounce(msg)
 	case wsResultMsg:

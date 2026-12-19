@@ -303,6 +303,7 @@ func (m *Model) shutdown() {
 	m.cancelChat()
 	m.killTerminal()
 	m.stopRunOnExit()
+	m.stopLogOnExit()
 	if m.agentCancel != nil {
 		m.agentCancel()
 		m.agentCancel = nil

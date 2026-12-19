@@ -206,7 +206,7 @@ func (m Model) pluginStoreExtraRows() int {
 func (m Model) contextBottomExtraRows() int {
 	switch {
 	case m.diffViewOpen,
-		m.sqlOpen, m.tblOpen, m.hexOpen,
+		m.sqlOpen, m.tblOpen, m.logOpen, m.hexOpen,
 		m.aiReviewMode, m.agentReviewMode, m.chatReviewMode, m.projReplReview, m.agentPrompt,
 		m.askReq != nil,
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
@@ -248,6 +248,11 @@ func (m Model) contextBottomRow() string {
 		return m.diffBottom()
 	} else if m.tblOpen {
 		return m.tableBottom()
+	} else if m.logOpen {
+		if m.logInput != logInputNone {
+			return m.logInputLine()
+		}
+		return m.logBottom()
 	} else if m.hexOpen && !m.agentReviewMode {
 		if m.hexEditMode {
 			return m.hexEditBottom()
@@ -358,6 +363,8 @@ func (m Model) View() tea.View {
 		rows = append(rows, m.sqliteViewRows(h)...)
 	} else if m.tblOpen {
 		rows = append(rows, m.tableViewRows(h)...)
+	} else if m.logOpen {
+		rows = append(rows, m.logViewRows(h)...)
 	} else if m.hexOpen && !m.agentReviewMode {
 		rows = append(rows, m.hexViewRows(h)...)
 	} else if m.gitOpen && (m.gitMode == gitModeStatus || m.gitMode == gitModeLog) && len(m.diffRows) > 0 {
@@ -3383,7 +3390,7 @@ func (m Model) statusBar() string {
 		}
 	}
 	hint := ""
-	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.sqlOpen && !m.tblOpen && !m.hexOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
+	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.sqlOpen && !m.tblOpen && !m.logOpen && !m.hexOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
 		hint = m.t("")
 		// A Markdown tab shown as source carries its own affordance: the file is
 		// prose displayed as bytes, and the chord that renders it belongs beside

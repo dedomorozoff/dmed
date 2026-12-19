@@ -365,6 +365,31 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "table.top", chords: []string{"home", "g"}},
 		{act: "table.bottom", chords: []string{"end", "G"}},
 	},
+	// Structured logs: a stream (follow, filters, a bounded ring), not a data
+	// grid. The input commands are a separate pane so a filter prompt receives
+	// typed text instead of closing the viewer.
+	"log": {
+		{act: "log.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "log.up", chords: []string{"up", "k"}},
+		{act: "log.down", chords: []string{"down", "j"}},
+		{act: "log.page-up", chords: []string{"pgup"}},
+		{act: "log.page-down", chords: []string{"pgdown"}},
+		{act: "log.top", chords: []string{"home", "g"}},
+		{act: "log.bottom", chords: []string{"end", "G"}},
+		{act: "log.follow", chords: []string{"f"}},
+		{act: "log.reload", chords: []string{"r"}},
+		{act: "log.open", chords: []string{"o"}},
+		{act: "log.query", chords: []string{"/"}},
+		{act: "log.field", chords: []string{"="}},
+		{act: "log.level", chords: []string{"l"}},
+		{act: "log.clear", chords: []string{"x"}},
+		{act: "log.detail", chords: []string{"d"}},
+	},
+	"log-input": {
+		{act: "log-input.run", chords: []string{"enter"}},
+		{act: "log-input.cancel", chords: []string{"esc", "ctrl+c"}, flags: protected},
+		{act: "log-input.erase", chords: []string{"backspace"}, flags: protected},
+	},
 	// The hex viewer: window into a binary file. e edits the byte under the
 	// cursor; the edit itself goes through the agent diff review.
 	"hex": {
