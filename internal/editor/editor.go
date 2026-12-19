@@ -1053,9 +1053,11 @@ type Model struct {
 	agentReviewOffX   int
 
 	// Mouse state
-	mouseDown  bool
-	hoverIcon  statusAction // status-bar icon under the cursor (actNone if none)
-	hoverSplit statusAction // top-right split icon under the cursor
+	mouseDown     bool
+	hoverIcon     statusAction // status-bar icon under the cursor (actNone if none)
+	hoverSplit    statusAction // top-right split icon under the cursor
+	hoverTab      int          // tab index under the cursor, -1 if none
+	hoverTabClose bool         // cursor is over the hovered tab's close button
 
 	// Panel text selection: drag with the mouse over the chat transcript or
 	// (with Shift held) over the terminal output; on release the selected
@@ -1131,6 +1133,7 @@ func New(paths ...string) Model {
 		chatThreadPos:         -1,
 		chatPromptIdx:         -1,
 		runSel:                -1,
+		hoverTab:              -1,
 		todo:                  todo.New(),
 		asks:                  ask.NewQueue(),
 		updateCh:              make(chan tea.Msg, 8),
@@ -2479,6 +2482,7 @@ func (m *Model) dragColumnTo(ln, rawCol int) {
 // hovered cell can highlight and a callout can be drawn. Called for motion
 // events with no button pressed (requires MouseModeAllMotion).
 func (m *Model) updateStatusHover(msg tea.MouseMotionMsg) {
+	m.updateTabHover(msg)
 	m.updateSplitHover(msg)
 	m.updateChatHover(msg)
 	if m.statusIconsVisible() && msg.Y == m.statusBarRow() {

@@ -345,7 +345,7 @@ func (m *Model) clampSqliteOffX() {
 		i++
 	}
 	start, width, total := m.sqlColOffset(i)
-	w := m.width
+	w := m.editorAreaWidth()
 	m.sqlOffX = min(max(0, m.sqlOffX), total-1)
 	if width >= w {
 		m.sqlOffX = start
@@ -455,7 +455,7 @@ func (m Model) sqlGridRow(rowIdx int) string {
 // sqlPaintSegs flattens styled segments into one printable line clipped to
 // the content window [sqlOffX, sqlOffX+width).
 func (m Model) sqlPaintSegs(segs []sqlSeg) string {
-	return paintSegs(segs, m.sqlOffX, m.width)
+	return paintSegs(segs, m.sqlOffX, m.editorAreaWidth())
 }
 
 // paintSegs flattens styled grid runs into a printable line clipped to the
@@ -530,7 +530,7 @@ func (m Model) sqliteTableStrip() string {
 		items = append(items, item{text: " " + name + " ", sel: i == m.sqlTbl})
 	}
 	// Window so the selected item is on screen.
-	width := m.width
+	width := m.editorAreaWidth()
 	start := 0
 	if m.sqlTbl >= 0 {
 		start = m.sqlTbl
@@ -544,7 +544,7 @@ func (m Model) sqliteTableStrip() string {
 		}
 	}
 	var b strings.Builder
-	avail := m.width
+	avail := m.editorAreaWidth()
 	for i := start; i < len(items) && avail > 0; i++ {
 		text := items[i].text
 		if lipgloss.Width(text) > avail {
@@ -564,17 +564,17 @@ func (m Model) sqliteTableStrip() string {
 func (m Model) sqliteSchemaRows(h int) []string {
 	rows := make([]string, 0, h)
 	title := m.t("sqlite.schema_title", m.sqlTableName())
-	rows = append(rows, sqlHeadStyl.Render(" "+truncateCell(title, max(0, m.width-1))))
+	rows = append(rows, sqlHeadStyl.Render(" "+truncateCell(title, max(0, m.editorAreaWidth()-1))))
 	lines := strings.Split(strings.ReplaceAll(m.sqlSchemaText, "\r", ""), "\n")
 	maxStart := max(0, len(lines)-(h-1))
 	off := min(max(0, m.sqlSchemaOffY), maxStart)
 	for i := off; i < len(lines) && len(rows) < h; i++ {
-		rows = append(rows, truncateCell(lines[i], m.width))
+		rows = append(rows, truncateCell(lines[i], m.editorAreaWidth()))
 	}
 	for len(rows) < h {
 		rows = append(rows, "")
 	}
-	rows[0] = sqlHeadStyl.Render(" " + truncateCell(m.t("sqlite.schema_title", m.sqlTableName()), max(0, m.width-1)))
+	rows[0] = sqlHeadStyl.Render(" " + truncateCell(m.t("sqlite.schema_title", m.sqlTableName()), max(0, m.editorAreaWidth()-1)))
 	return rows
 }
 
@@ -620,7 +620,7 @@ func (m Model) sqlBottom() string {
 	} else {
 		line = fmt.Sprintf("%s · %s · %s · %s", filepath.Base(m.sqlPath), name, rows, hint)
 	}
-	return truncateCell(line, m.width)
+	return truncateCell(line, m.editorAreaWidth())
 }
 
 // sqlEditLine is the bottom line while a cell is being edited.
@@ -631,12 +631,12 @@ func (m Model) sqlEditLine() string {
 	}
 	label := m.t("sqlite.edit_col", m.sqlCols[e.col].Name)
 	hint := "  " + m.t("sqlite.edit_hint")
-	return truncateCell(label+string(e.buf)+"▌"+hint, m.width)
+	return truncateCell(label+string(e.buf)+"▌"+hint, m.editorAreaWidth())
 }
 
 // sqlFilterLine is the bottom line while the filter is being typed.
 func (m Model) sqlFilterLine() string {
-	return truncateCell("/ "+string(m.sqlFilterBuf)+"▌  "+m.t("sqlite.filter_hint"), m.width)
+	return truncateCell("/ "+string(m.sqlFilterBuf)+"▌  "+m.t("sqlite.filter_hint"), m.editorAreaWidth())
 }
 
 // handleSqlite owns every key while the browser is open.

@@ -358,20 +358,20 @@ func (m Model) View() tea.View {
 	if m.aiConsentOpen {
 		rows = append(rows, m.aiConsentPanel(h)...)
 	} else if m.diffViewOpen {
-		rows = append(rows, m.diffViewRows(h)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.diffViewRows(h)))...)
 	} else if m.sqlOpen {
-		rows = append(rows, m.sqliteViewRows(h)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.sqliteViewRows(h)))...)
 	} else if m.tblOpen {
-		rows = append(rows, m.tableViewRows(h)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.tableViewRows(h)))...)
 	} else if m.logOpen {
-		rows = append(rows, m.logViewRows(h)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.logViewRows(h)))...)
 	} else if m.hexOpen && !m.agentReviewMode {
-		rows = append(rows, m.hexViewRows(h)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.hexViewRows(h)))...)
 	} else if m.gitOpen && (m.gitMode == gitModeStatus || m.gitMode == gitModeLog) && len(m.diffRows) > 0 {
 		// Inline diff preview: show side-by-side diff of selected file/commit
 		// in the editor area while the git panel is open.
 		diffRows := m.renderSideBySide(m.diffHeadLines, m.diffRightLines, m.diffRows, m.diffOffsetY, m.diffOffsetX, m.editorAreaWidth(), h, m.diffHeadSyntax, m.diffRightSyntax)
-		rows = append(rows, m.composeSidebar(diffRows)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(diffRows))...)
 	} else if m.aiReviewMode {
 		rows = append(rows, m.renderSideBySide(m.aiReviewLeft, m.aiReviewRight, m.aiReviewRows, m.aiReviewOffY, m.aiReviewOffX, m.width, h, nil, nil)...)
 	} else if m.aiFixReviewMode {
@@ -957,18 +957,30 @@ func (m Model) tabLabel(i int) string {
 	t := &m.tabs[i]
 	name := fmt.Sprintf(" %d:%s ", i+1, t.name(m.baseDir()))
 	if t.buf.Dirty() {
-		name += "* "
+		name += "*"
+	}
+	// The close affordance is shown on hover; the space is always reserved so
+	// tabs do not shift when the pointer moves across the bar.
+	if m.hoverTab == i {
+		name += " × "
+	} else {
+		name += "   "
 	}
 	return name
+}
+
+// tabHidden reports whether a tab is omitted from the tab bar. The untitled
+// placeholder is hidden when a project is open and a real tab exists beside
+// it, but never when it is the only tab.
+func (m Model) tabHidden(i int) bool {
+	return m.root != "" && m.tabs[i].path == "" && len(m.tabs) > 1
 }
 
 func (m Model) tabBar() string {
 	var parts []string
 	activeTab := m.activeTabIndex()
 	for i := range m.tabs {
-		// When a directory is opened, the placeholder untitled tab is not
-		// shown in the tab bar.
-		if m.root != "" && m.tabs[i].path == "" {
+		if m.tabHidden(i) {
 			continue
 		}
 		name := m.tabLabel(i)
@@ -1597,10 +1609,9 @@ func (m Model) gitLogPanel(h int) []string {
 }
 
 // diffViewRows renders the side-by-side HEAD vs buffer view: left column is
-// the old text, right column the current text. The diff rail is drawn over
-// the full editor width (no sidebar while the diff is open).
+// the old text, right column the current text.
 func (m Model) diffViewRows(h int) []string {
-	return m.renderSideBySide(m.diffHeadLines, m.diffRightLines, m.diffRows, m.diffOffsetY, m.diffOffsetX, m.width, h, m.diffHeadSyntax, m.diffRightSyntax)
+	return m.renderSideBySide(m.diffHeadLines, m.diffRightLines, m.diffRows, m.diffOffsetY, m.diffOffsetX, m.editorAreaWidth(), h, m.diffHeadSyntax, m.diffRightSyntax)
 }
 
 // renderSideBySide renders a two-column diff view. Used by git diff, AI inline

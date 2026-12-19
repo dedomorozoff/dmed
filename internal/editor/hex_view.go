@@ -83,7 +83,7 @@ func (m *Model) closeHex() {
 // one is capped at sixteen so the eye can still pair hex and ASCII.
 func (m Model) hexBytesPerRow() int {
 	const overhead = 11 // "%08x  " + one space + " |" + "|"
-	w := (m.width - overhead) / 4
+	w := (m.editorAreaWidth() - overhead) / 4
 	if w < 4 {
 		w = 4
 	}
@@ -240,7 +240,7 @@ func (m Model) hexGridRow(i int) string {
 			b.WriteString(fmt.Sprintf("%02x ", c))
 		}
 		b.WriteString(" |" + strings.Repeat(" ", per) + "|")
-		return truncateCell(b.String(), m.width)
+		return truncateCell(b.String(), m.editorAreaWidth())
 	}
 	if i >= len(m.hexRows) {
 		return ""
@@ -285,7 +285,7 @@ func (m Model) hexGridRow(i int) string {
 	segs = append(segs, sqlSeg{text: "|", kind: 1})
 	// paintSegs clips by visible width, not by the rune count of the styled
 	// string: counting escapes would chop the ASCII gutter off a full row.
-	return paintSegs(segs, 0, m.width)
+	return paintSegs(segs, 0, m.editorAreaWidth())
 }
 
 func (m Model) hexViewRows(h int) []string {
@@ -317,7 +317,7 @@ func (m Model) hexBottom() string {
 		size = hexSizeText(m.hexReader.Size())
 	}
 	line := fmt.Sprintf("%s · %s · %s · %s", filepath.Base(m.hexPath), size, where, m.t("hex.keys"))
-	return truncateCell(line, m.width)
+	return truncateCell(line, m.editorAreaWidth())
 }
 
 func hexSizeText(n int64) string {
@@ -423,7 +423,7 @@ func (m Model) hexEditBottom() string {
 		typed = "__"
 	}
 	line := fmt.Sprintf(m.t("hex.edit_line"), at, old, typed)
-	return truncateCell(line, m.width)
+	return truncateCell(line, m.editorAreaWidth())
 }
 
 // hexDigit accepts one hex digit in either case. Anything else — a chord

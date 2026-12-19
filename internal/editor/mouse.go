@@ -18,6 +18,9 @@ import (
 func (m Model) tabAtX(x int) int {
 	pos := 0
 	for i := range m.tabs {
+		if m.tabHidden(i) {
+			continue
+		}
 		w := lipgloss.Width(m.tabLabel(i))
 		if x >= pos && x < pos+w {
 			return i
@@ -25,6 +28,34 @@ func (m Model) tabAtX(x int) int {
 		pos += w
 	}
 	return -1
+}
+
+// tabCloseAtX returns the tab whose close button contains column x, or -1.
+// The button is the last 3 cells of the label (" × " / "   ").
+func (m Model) tabCloseAtX(x int) int {
+	pos := 0
+	for i := range m.tabs {
+		if m.tabHidden(i) {
+			continue
+		}
+		w := lipgloss.Width(m.tabLabel(i))
+		if x >= pos+w-3 && x < pos+w {
+			return i
+		}
+		pos += w
+	}
+	return -1
+}
+
+func (m *Model) updateTabHover(msg tea.MouseMotionMsg) {
+	if msg.Y == 0 {
+		idx := m.tabAtX(msg.X)
+		m.hoverTab = idx
+		m.hoverTabClose = idx >= 0 && m.tabCloseAtX(msg.X) == idx
+		return
+	}
+	m.hoverTab = -1
+	m.hoverTabClose = false
 }
 
 // Bottom panels are stacked above the fixed final status row, in the same
@@ -109,6 +140,11 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		}
 		if idx := m.tabAtX(x); idx >= 0 {
 			if msg.Button == tea.MouseMiddle {
+				return m.closeTabAt(idx)
+			}
+			if msg.Button != tea.MouseRight && m.tabCloseAtX(x) == idx {
+				m.hoverTab = -1
+				m.hoverTabClose = false
 				return m.closeTabAt(idx)
 			}
 			m.setActiveTab(idx)

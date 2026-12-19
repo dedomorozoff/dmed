@@ -412,7 +412,7 @@ func logSegKind(base int, selected bool) int {
 }
 
 func (m Model) logRow(i int) string {
-	tw, lw, sw, mw := logColWidths(m.width)
+	tw, lw, sw, mw := logColWidths(m.editorAreaWidth())
 	var segs []sqlSeg
 	add := func(text string, w, kind int) {
 		text = truncateCell(logCellText(text), w)
@@ -426,7 +426,7 @@ func (m Model) logRow(i int) string {
 		add(m.t("log.col_source"), sw, 3)
 		add(" ", 1, 1)
 		add(m.t("log.col_message"), mw, 3)
-		return paintSegs(segs, 0, m.width)
+		return paintSegs(segs, 0, m.editorAreaWidth())
 	}
 	if i >= len(m.logRows) {
 		return ""
@@ -448,7 +448,7 @@ func (m Model) logRow(i int) string {
 	add(r.Source, sw, logSegKind(1, selected))
 	add(" ", 1, logSegKind(1, selected))
 	add(message, mw, logSegKind(0, selected))
-	return paintSegs(segs, 0, m.width)
+	return paintSegs(segs, 0, m.editorAreaWidth())
 }
 
 func (m Model) logViewRows(h int) []string {
@@ -489,7 +489,7 @@ func (m Model) logFilterSummary() string {
 func (m Model) logBottom() string {
 	if m.logDetail && m.logSel >= 0 && m.logSel < len(m.logRows) {
 		line := m.t("log.raw") + " " + logCellText(m.logRows[m.logSel].Raw)
-		return truncateCell(line, m.width)
+		return truncateCell(line, m.editorAreaWidth())
 	}
 	source := m.logPath
 	if m.logKind == logSourceFile && source != "" {
@@ -524,7 +524,7 @@ func (m Model) logBottom() string {
 		parts = append(parts, summary)
 	}
 	parts = append(parts, m.t("log.keys"))
-	return truncateCell(strings.Join(parts, " · "), m.width)
+	return truncateCell(strings.Join(parts, " · "), m.editorAreaWidth())
 }
 
 func (m Model) logInputLine() string {
@@ -537,7 +537,7 @@ func (m Model) logInputLine() string {
 	}
 	line := statusHiStyle.Render(label) +
 		statusStyle.Render(string(m.logBuf)) + cursorStyle.Render(" ")
-	if fill := m.width - lipgloss.Width(line); fill > 0 {
+	if fill := m.editorAreaWidth() - lipgloss.Width(line); fill > 0 {
 		line += statusStyle.Render(strings.Repeat(" ", fill))
 	}
 	return line

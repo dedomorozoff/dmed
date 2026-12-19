@@ -249,15 +249,15 @@ func (m Model) clampTableOffX() {
 		return
 	}
 	m.tblOffX = min(max(0, m.tblOffX), total-1)
-	if width >= m.width {
+	if width >= m.editorAreaWidth() {
 		m.tblOffX = start
 		return
 	}
 	if m.tblOffX > start {
 		m.tblOffX = start
 	}
-	if m.tblOffX+m.width < start+width {
-		m.tblOffX = max(0, start+width-m.width)
+	if m.tblOffX+m.editorAreaWidth() < start+width {
+		m.tblOffX = max(0, start+width-m.editorAreaWidth())
 	}
 }
 
@@ -290,7 +290,7 @@ func (m Model) tableGridRow(i int) string {
 		}
 		segs = append(segs, sqlSeg{text: padCell(truncateCell(text, ws[c]), ws[c]), kind: kind})
 	}
-	return paintSegs(segs, m.tblOffX, m.width)
+	return paintSegs(segs, m.tblOffX, m.editorAreaWidth())
 }
 
 func (m Model) tableViewRows(h int) []string {
@@ -321,7 +321,7 @@ func (m Model) tableBottom() string {
 		span = m.t("table.rows_total", m.tblOff+1, m.tblOff+len(m.tblRows), m.tblTotal)
 	}
 	line := fmt.Sprintf("%s · %s · %s · %s", filepath.Base(m.tblPath), format, span, m.t("table.keys"))
-	return truncateCell(line, m.width)
+	return truncateCell(line, m.editorAreaWidth())
 }
 
 func (m *Model) handleTable(s string, _ tea.KeyPressMsg) tea.Cmd {
