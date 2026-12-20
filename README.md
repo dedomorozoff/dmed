@@ -115,7 +115,7 @@ into is exactly where you cannot `apt install` a toolchain.
 - **Tools the model can call**: `READ`, `SEARCH` (regex), `LIST_DIR`, `GLOB`, `RUN`, `REPLACE`, `EDIT`, `TODO_*` (a visible plan), `ASK_USER` (the loop waits for your answer), `SWITCH_MODE`, `WEB_SEARCH` (opt-in DuckDuckGo) and `SUB_AGENT` (a delegated task whose diff waits in the same review panel). Read-only tools need no confirmation; every proposed change arrives as a diff to accept or reject. Before a chat proposal reaches that diff, dmed compiles it: the files are parsed and their packages type-checked by `go vet` through an overlay, so nothing is written — a compile error goes back to the model for one correction first, and the status row says so while it tries (`self_check = false` turns this off). If the last `[run]` task was a failed plain `go test`, the same overlay is used to rerun only the failed tests before the diff opens; a hand-written filter or any other command is left alone (`self_check_tests = false` turns this half off)
 - **Plan mode**: the model gets read-only tools and has to ask you before it may edit anything
 - **Background agents** (`Alt+L`): queue a refactoring task, watch progress, review the multi-file diff, cancel; **accept is committed to git, and `u` in the panel reverts it** — the undo refuses files you edited after the apply and lands as its own `agent: revert <hash>` commit
-- **Provider presets** (wizard cycles with `←`/`→`): **Ollama** (local), **OpenAI**, **DeepSeek**, **Groq**, **LM Studio**, **vLLM**, **Unsloth** or any OpenAI-compatible server; the model list is fetched live from the server as soon as the panel opens
+- **Provider presets** (wizard cycles with `←`/`→`): **Ollama** (local), **OpenAI**, **DeepSeek**, **Groq**, **Coarena**, **LM Studio**, **vLLM**, **Unsloth** or any OpenAI-compatible server; the model list is fetched live from the server as soon as the panel opens
 - **First-time setup, three ways**: `dmed setup-ai` (CLI wizard), `Ctrl+P → AI: Preferences...` (test with `t`, save with `Ctrl+S`), or environment variables (`DMED_PROVIDER`, `DMED_API_KEY`, `DMED_MODEL`, `DMED_OLLAMA_URL`):
 
 ```sh
@@ -380,7 +380,7 @@ format_on_save = false      # run the language server's formatter before Ctrl+S 
 skipped_dirs = .git,node_modules,vendor
 
 [ai]                        # everything below defaults sensibly; the wizard writes it
-provider = Pollinations (free, no key)   # wizard presets: Ollama (local) | OpenAI | DeepSeek | Groq | LM Studio (local) | vLLM (local) | Unsloth (local) | Custom
+provider = Pollinations (free, no key)   # wizard presets: Ollama (local) | OpenAI | DeepSeek | Groq | Coarena | LM Studio (local) | vLLM (local) | Unsloth (local) | Custom
 model =                      # empty = first model reported by the server
 ollama_url = https://text.pollinations.ai   # base URL, no /v1 or /openai suffix (it is appended automatically)
 api_key =

@@ -1429,6 +1429,11 @@ func AIPresets() []AIPreset {
 		{Name: "OpenAI", Kind: "openai", BaseURL: "https://api.openai.com", Model: "gpt-4o-mini", APIKey: true},
 		{Name: "DeepSeek", Kind: "openai", BaseURL: "https://api.deepseek.com", Model: "deepseek-chat", APIKey: true},
 		{Name: "Groq", Kind: "openai", BaseURL: "https://api.groq.com", Model: "llama-3.3-70b-versatile", APIKey: true},
+		// Coarena's Model API is OpenAI-compatible under /api/v1: the bare
+		// base ends at /api so the default /v1 prefix composes the endpoint.
+		// A personal key is minted at https://coarena.ai/account/api; its
+		// free models are covered by a daily free allowance.
+		{Name: "Coarena", Kind: "openai", BaseURL: "https://coarena.ai/api", APIKey: true},
 		{Name: "LM Studio (local)", Kind: "openai", BaseURL: "http://localhost:1234"},
 		{Name: "vLLM (local)", Kind: "openai", BaseURL: "http://localhost:8000"},
 		{Name: "Unsloth (local)", Kind: "openai", BaseURL: "http://localhost:8000", APIKey: true},
