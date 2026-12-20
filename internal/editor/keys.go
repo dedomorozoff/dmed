@@ -1222,28 +1222,34 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.conflictOpen {
 		return m.handleConflict(s), true
 	}
-	if m.diffViewOpen {
-		return m.handleDiffView(s), true
-	}
-	// The log viewer owns its input row as well as the grid: a filter prompt
-	// must receive typed text instead of the editor's bindings.
-	if m.logOpen {
-		if m.logInput != logInputNone {
-			return m.handleLogInput(s, msg), true
+	// Full-screen viewers share the editor area with the sidebar (see
+	// composeSidebar), so they yield while the tree owns the keyboard:
+	// otherwise arrows would keep scrolling the blob/table/sqlite/log/diff
+	// under a panel that looks focused.
+	if !m.treeFocus {
+		if m.diffViewOpen {
+			return m.handleDiffView(s), true
 		}
-		return m.handleLog(s, msg), true
-	}
-	if m.sqlOpen {
-		return m.handleSqlite(s, msg), true
-	}
-	if m.tblOpen {
-		return m.handleTable(s, msg), true
-	}
-	// A hex edit opens the agent review without closing the grid: the
-	// review takes the keyboard (and the screen) while both are true, and the
-	// grid is still there, untouched, when the review ends.
-	if m.hexOpen && !m.agentReviewMode {
-		return m.handleHex(s, msg), true
+		// The log viewer owns its input row as well as the grid: a filter prompt
+		// must receive typed text instead of the editor's bindings.
+		if m.logOpen {
+			if m.logInput != logInputNone {
+				return m.handleLogInput(s, msg), true
+			}
+			return m.handleLog(s, msg), true
+		}
+		if m.sqlOpen {
+			return m.handleSqlite(s, msg), true
+		}
+		if m.tblOpen {
+			return m.handleTable(s, msg), true
+		}
+		// A hex edit opens the agent review without closing the grid: the
+		// review takes the keyboard (and the screen) while both are true, and the
+		// grid is still there, untouched, when the review ends.
+		if m.hexOpen && !m.agentReviewMode {
+			return m.handleHex(s, msg), true
+		}
 	}
 	if m.agentReviewMode {
 		return m.handleAgentReview(s, msg), true

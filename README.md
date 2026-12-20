@@ -132,6 +132,20 @@ curl -fsSL https://raw.githubusercontent.com/dedomorozoff/dmed/main/install.sh |
 
 Every release ships ready binaries for **linux amd64/arm64, macOS amd64/arm64, FreeBSD, OpenBSD, NetBSD and Windows amd64**, plus packages: `.deb` (Debian/Ubuntu), `.rpm` (Fedora), `.pkg.tar.zst` (Arch), a Termux `.deb` and a Windows `.zip` — see the [Releases page](https://github.com/dedomorozoff/dmed/releases).
 
+Package managers (sources and publishing steps in [packaging/](packaging/)):
+
+```sh
+# macOS / Linux — Homebrew (tap: dedomorozoff/homebrew-tap)
+brew install dedomorozoff/tap/dmed
+
+# Windows — Scoop (bucket: dedomorozoff/scoop-bucket)
+scoop bucket add dedomorozoff https://github.com/dedomorozoff/scoop-bucket
+scoop install dmed
+
+# Windows — Winget (manifest in packaging/winget)
+winget install --id dedomorozoff.dmed -e
+```
+
 Build from source:
 
 ```sh

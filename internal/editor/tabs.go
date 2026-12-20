@@ -10,8 +10,37 @@ import (
 	"dmed/internal/tableview"
 )
 
+// closeFileViewers leaves whichever full-screen file viewer is open, so a
+// file opened from the tree, finder or palette is not covered by the viewer
+// of the file it replaces. Each viewer tears down its own reader, session or
+// database handle; the status line is kept because the caller announces the
+// file it is about to open.
+func (m *Model) closeFileViewers() {
+	if !m.diffViewOpen && !m.logOpen && !m.sqlOpen && !m.tblOpen && !(m.hexOpen && !m.agentReviewMode) {
+		return
+	}
+	keepMsg := m.msg
+	if m.diffViewOpen {
+		m.closeDiffView()
+	}
+	if m.logOpen {
+		m.closeLog()
+	}
+	if m.sqlOpen {
+		m.closeSQLite()
+	}
+	if m.tblOpen {
+		m.closeTable()
+	}
+	if m.hexOpen && !m.agentReviewMode {
+		m.closeHex()
+	}
+	m.msg = keepMsg
+}
+
 func (m *Model) openPath(rawPath string) {
 	path := normalizePath(m.baseDir(), rawPath)
+	m.closeFileViewers()
 	// A table dump opens as a paged grid before anything reads it as text.
 	// The extension is only the cheap question; tableview.Open is the real one
 	// and a failure falls through to the ordinary text tab with the reason
@@ -201,6 +230,7 @@ func (m *Model) closeTabAt(idx int) tea.Cmd {
 
 func (m *Model) focusOrOpen(rawPath string) {
 	path := normalizePath(m.baseDir(), rawPath)
+	m.closeFileViewers()
 	for i := range m.tabs {
 		if m.tabs[i].path == path {
 			m.setActiveTab(i)

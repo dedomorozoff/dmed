@@ -66,13 +66,15 @@ func (m *Model) FocusTreeOnStart() {
 // real screen change (the panel border/selection becomes active), so the old
 // "press once did nothing, press twice hid" trap does not come back.
 //
-// While the Git panel is open the same chord is the switch back to the tree,
-// not a hide: it closes Git and reveals the sidebar in one motion, so a user
-// can leave the Git panel with the same key that opened it.
+// While the Git or Agents panel is open the same chord is the switch back to
+// the tree, not a hide: it closes that rail and reveals the sidebar in one
+// motion, so a user can leave the panel with the same key that opened it.
 func (m *Model) toggleTree() {
-	if m.gitOpen {
+	if m.gitOpen || m.agentOpen {
 		m.gitOpen = false
+		m.agentOpen = false
 		m.gitFocus = false
+		m.agentFocus = false
 		m.msg = ""
 		m.treeVisible = true
 		m.treeFocus = true
