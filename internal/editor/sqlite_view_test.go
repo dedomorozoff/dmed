@@ -47,7 +47,7 @@ func openBrowser(t *testing.T) (Model, string) {
 }
 
 func TestOpenPathOpensSQLiteBrowser(t *testing.T) {
-	m, _ := openBrowser(t)
+	m, path := openBrowser(t)
 	if len(m.sqlTables) != 2 {
 		t.Fatalf("want 2 objects (table+view), got %d", len(m.sqlTables))
 	}
@@ -60,9 +60,10 @@ func TestOpenPathOpensSQLiteBrowser(t *testing.T) {
 	if len(m.sqlRows) != 2 {
 		t.Fatalf("page rows = %d", len(m.sqlRows))
 	}
-	// The browser must not silently create a text tab for the binary file.
-	if len(m.tabs) != 1 || m.tabs[0].path != "" {
-		t.Fatalf("browser open must not create tabs: %+v", m.tabs)
+	// The browser paints the file, but the file still gets a tab so it can be
+	// found, closed and restored like any other open file.
+	if len(m.tabs) != 1 || m.tabs[0].path != path {
+		t.Fatalf("the browser must open a viewer tab for the file: %+v", m.tabs)
 	}
 	if len(m.sqlCols) != 3 {
 		t.Fatalf("columns = %v", m.sqlColNames())
@@ -242,10 +243,13 @@ func TestSqliteFilterAndOrder(t *testing.T) {
 	if m.sqlOrder != -1 {
 		t.Fatal("third 'o' must clear the order")
 	}
-	// The grid shows the filtered row only.
+	// The grid shows the filtered row only. Skip row 0: the tab bar now names
+	// the file, and a temp path can happen to contain the same letters as a
+	// filtered-out cell.
 	rows := plainRows(m.View().Content)
-	if !strings.Contains(strings.Join(rows, "\n"), "bob") || strings.Contains(strings.Join(rows, "\n"), "alex") {
-		t.Fatal("the filter must hide non-matching rows from the grid")
+	grid := strings.Join(rows[1:], "\n")
+	if !strings.Contains(grid, "bob") || strings.Contains(grid, "alex") {
+		t.Fatalf("the filter must hide non-matching rows from the grid:\n%s", grid)
 	}
 }
 

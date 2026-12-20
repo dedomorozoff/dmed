@@ -38,6 +38,79 @@ func (m *Model) closeFileViewers() {
 	m.msg = keepMsg
 }
 
+// viewerTab gives a file opened in a full-screen viewer a real tab. The
+// buffer stays empty: the viewer paints the file, but the tab is how a human
+// finds it again, closes it, cycles back to it and sees it in a restored
+// session. A tab with the same path is focused instead of duplicated.
+func (m *Model) viewerTab(path string) {
+	for i := range m.tabs {
+		if m.tabs[i].path == path {
+			m.openingViewerTab = true
+			m.setActiveTab(i)
+			m.openingViewerTab = false
+			return
+		}
+	}
+	m.tabs = append(m.tabs, tab{path: path, buf: buffer.New(), lineEnding: "lf", encoding: "utf-8"})
+	if len(m.panes) > 0 {
+		m.openingViewerTab = true
+		m.setActiveTab(len(m.tabs) - 1)
+		m.openingViewerTab = false
+	}
+}
+
+// syncViewerToActiveTab keeps the full-screen viewers honest about which file
+// the editor is showing. A viewer is closed when the active tab moves to a
+// different path and reopened when the tab comes back; a message a close
+// helper wants to print is suppressed, because a focus change is not an event
+// the human asked to be told about.
+func (m *Model) syncViewerToActiveTab() {
+	if m.openingViewerTab {
+		return
+	}
+	path := ""
+	if t := m.cur(); t != nil {
+		path = t.path
+	}
+	keep := m.msg
+	defer func() { m.msg = keep }()
+
+	if m.diffViewOpen && m.diffPath != "" && m.diffPath != path {
+		m.closeDiffView()
+	}
+	if m.logOpen && m.logKind == logSourceFile && m.logPath != path {
+		m.closeLog()
+	}
+	if m.sqlOpen && m.sqlPath != path {
+		m.closeSQLite()
+	}
+	if m.tblOpen && m.tblPath != path {
+		m.closeTable()
+	}
+	if m.hexOpen && !m.agentReviewMode && m.hexPath != path {
+		m.closeHex()
+	}
+	if path == "" || m.diffViewOpen || m.logOpen || m.sqlOpen || m.tblOpen || m.hexOpen {
+		return
+	}
+	// The tab is back: reopen the viewer the file was opened with. A failed
+	// attempt is silent, so a file that stopped being a table just shows its
+	// empty tab instead of a status line nobody asked for.
+	if _, ok := tableview.Detect(path); ok {
+		if err := m.tryOpenTable(path); err == nil {
+			return
+		}
+	}
+	if sqlitePathCandidate(path) {
+		if err := m.tryOpenSQLite(path); err == nil {
+			return
+		}
+	}
+	if !looksLikeImage(path) && !isPlausibleText(path) {
+		_ = m.tryOpenHex(path)
+	}
+}
+
 func (m *Model) openPath(rawPath string) {
 	path := normalizePath(m.baseDir(), rawPath)
 	m.closeFileViewers()
@@ -47,6 +120,7 @@ func (m *Model) openPath(rawPath string) {
 	// left on the status line.
 	if _, ok := tableview.Detect(path); ok {
 		if err := m.tryOpenTable(path); err == nil {
+			m.viewerTab(path)
 			m.msg = m.t("msg.table_opened", filepath.Base(path))
 			return
 		} else if _, statErr := os.Stat(path); statErr == nil {
@@ -63,6 +137,7 @@ func (m *Model) openPath(rawPath string) {
 				// honest way to look at it. ReadAt keeps that cheap even for
 				// a file far larger than memory.
 				if hexErr := m.tryOpenHex(path); hexErr == nil {
+					m.viewerTab(path)
 					m.msg = m.t("msg.hex_opened", filepath.Base(path))
 					return
 				}
@@ -73,6 +148,7 @@ func (m *Model) openPath(rawPath string) {
 	}
 	if sqlitePathCandidate(path) {
 		if err := m.tryOpenSQLite(path); err == nil {
+			m.viewerTab(path)
 			m.msg = m.t("msg.sqlite_opened", filepath.Base(path))
 			return
 		}
@@ -225,6 +301,7 @@ func (m *Model) closeTabAt(idx int) tea.Cmd {
 	}
 	m.tabs = append(m.tabs[:idx], m.tabs[idx+1:]...)
 	m.fixPaneTabsAfterClose(idx)
+	m.syncViewerToActiveTab()
 	return nil
 }
 

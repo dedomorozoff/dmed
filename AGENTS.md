@@ -161,7 +161,12 @@ The code is split into focused internal packages:
   `Ctrl+Tab` cycle over the pane's recency order — the walk freezes the order it
   derived on the first press and focuses through `setPaneTabQuiet`, because a walk
   that recorded each tab it left would reorder the list under itself and ping-pong
-  between two tabs. A save with `[editor] format_on_save` is two steps, not one:
+  between two tabs. Files shown in a full-screen viewer (hex, table, SQLite,
+  log file, diff) get an ordinary tab with an empty buffer: `viewerTab` creates
+  or focuses it, and `syncViewerToActiveTab` closes a viewer when focus moves
+  to another path and reopens it when that tab comes back — a viewer is a way
+  to paint a file, not a reason for the file to be absent from the tab bar.
+  A save with `[editor] format_on_save` is two steps, not one:
   `saveActive` asks the formatter and records the tab in `formatSavePaths`, the
   reply applies the edits and `finishFormatSave` writes — because a file written
   first and formatted after would hold bytes nobody reviewed. The pending saves

@@ -679,6 +679,10 @@ type Model struct {
 	logBuf    []rune
 	logErr    string
 
+	// openingViewerTab suspends the viewer/tab sync while a file viewer creates
+	// its own tab: the viewer is opened by the caller just after the tab.
+	openingViewerTab bool
+
 	// Hex viewer: a window into a binary file, read with ReadAt so opening a
 	// blob costs one stat and one page, not a whole-file load. `e` edits the
 	// cursor byte through the agent diff review, never by writing here.

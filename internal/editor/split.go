@@ -68,6 +68,7 @@ func (m *Model) setActiveTab(idx int) {
 		c.recentWalk, c.recentIdx = nil, 0
 	}
 	c.tabIdx = idx
+	m.syncViewerToActiveTab()
 }
 
 // setPaneTabQuiet is the MRU walk's own focus step: it moves the pane and leaves
@@ -80,6 +81,7 @@ func (m *Model) setPaneTabQuiet(idx int) {
 		return
 	}
 	m.curPane().tabIdx = idx
+	m.syncViewerToActiveTab()
 }
 
 // recordRecent puts idx at the front of the recency list, dropping the older copy

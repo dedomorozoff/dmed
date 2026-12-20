@@ -32,8 +32,8 @@ func openHex(t *testing.T, data []byte) (Model, string) {
 func TestHexOpensBinaryFileAsReadOnlyGrid(t *testing.T) {
 	data := []byte("hello\x00world")
 	m, path := openHex(t, data)
-	if len(m.tabs) != 1 || m.tabs[0].path != "" {
-		t.Fatalf("the grid must not create a text tab: %+v", m.tabs)
+	if len(m.tabs) != 1 || m.tabs[0].path != path {
+		t.Fatalf("the binary file must have a viewer tab: %+v", m.tabs)
 	}
 	if m.hexReader == nil || m.hexReader.Size() != int64(len(data)) {
 		t.Fatalf("reader = %+v", m.hexReader)
@@ -98,14 +98,14 @@ func TestHexNavigationAndPaging(t *testing.T) {
 
 func TestHexTypingDoesNotTouchTheFile(t *testing.T) {
 	m, path := openHex(t, []byte{0, 1, 2, 3})
+	if len(m.tabs) != 1 || m.tabs[0].path != path {
+		t.Fatalf("the binary file must have a viewer tab: %+v", m.tabs)
+	}
 	m = press(m, tea.KeyPressMsg{Code: 'x', Text: "x"})
 	m = press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	data, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(data, []byte{0, 1, 2, 3}) {
 		t.Fatalf("file changed: %v %v", data, err)
-	}
-	if len(m.tabs) != 1 || m.tabs[0].path != "" {
-		t.Fatal("no editable tab may be created by a hex view")
 	}
 }
 

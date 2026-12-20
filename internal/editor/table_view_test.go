@@ -32,8 +32,8 @@ func openTable(t *testing.T, name, content string) (Model, string) {
 
 func TestOpenPathOpensTableGrid(t *testing.T) {
 	m, path := openTable(t, "people.csv", "name,age\nalex,30\nbob,40\n")
-	if len(m.tabs) != 1 || m.tabs[0].path != "" {
-		t.Fatalf("the grid must not load a text tab: %+v", m.tabs)
+	if len(m.tabs) != 1 || m.tabs[0].path != path {
+		t.Fatalf("a table must open a viewer tab: %+v", m.tabs)
 	}
 	if got := strings.Join(m.tblCols, "|"); got != "name|age" {
 		t.Fatalf("columns = %q", got)
@@ -88,7 +88,7 @@ func TestTableNavigationPagingAndClose(t *testing.T) {
 }
 
 func TestTableWheelMovesRowsButClickDoesNotEdit(t *testing.T) {
-	m, _ := openTable(t, "x.tsv", "a\tb\n1\t2\n3\t4\n")
+	m, path := openTable(t, "x.tsv", "a\tb\n1\t2\n3\t4\n")
 	before := m.tblRow
 	if cmd := m.handleMouseWheel(tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: 40, Y: 5}); cmd != nil {
 		t.Fatalf("wheel returned a command: %v", cmd)
@@ -100,8 +100,8 @@ func TestTableWheelMovesRowsButClickDoesNotEdit(t *testing.T) {
 	if m.tblRow <= before {
 		t.Fatal("a click in the grid must not move the editor caret into a table")
 	}
-	if len(m.tabs) != 1 || m.tabs[0].path != "" {
-		t.Fatal("the table viewer must not create a text tab")
+	if len(m.tabs) != 1 || m.tabs[0].path != path {
+		t.Fatalf("the table file must have a tab: %+v", m.tabs)
 	}
 }
 

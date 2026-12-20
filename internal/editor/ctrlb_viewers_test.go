@@ -152,6 +152,37 @@ func TestCtrlBFocusesTreeFromFullScreenViewers(t *testing.T) {
 // The Agents rail takes the sidebar ahead of the tree; Ctrl+B switches it back
 // to the tree the same way it leaves the Git panel (background tasks keep
 // running, only the panel closes).
+// A file shown in a full-screen viewer is a tab like any other: switching to
+// another file closes the viewer, and coming back reopens it for that tab.
+func TestViewerTabsFollowFocus(t *testing.T) {
+	root := mkProj(t)
+	blob := writeTemp(t, root, "blob.bin", string(make([]byte, 64)))
+	text := writeTemp(t, root, "note.txt", "hello\n")
+	m := New(root)
+	m.width, m.height = 100, 24
+	t.Cleanup(func() {
+		if m.hexReader != nil {
+			_ = m.hexReader.Close()
+		}
+	})
+	m.openPath(blob)
+	if !m.hexOpen || len(m.tabs) != 2 || m.tabs[1].path != blob {
+		t.Fatalf("setup: hex=%v tabs=%+v", m.hexOpen, m.tabs)
+	}
+	m.openPath(text)
+	if m.hexOpen {
+		t.Fatal("opening another file must close the hex viewer")
+	}
+	m.setActiveTab(2) // note.txt
+	if m.hexOpen {
+		t.Fatal("a text tab must not reopen the hex viewer")
+	}
+	m.setActiveTab(1) // blob.bin
+	if !m.hexOpen || m.hexPath != blob {
+		t.Fatalf("returning to the blob tab must reopen its viewer: open=%v path=%q", m.hexOpen, m.hexPath)
+	}
+}
+
 func TestCtrlBSwitchesAgentPanelBackToTree(t *testing.T) {
 	root := mkProj(t)
 	m := New(root)
