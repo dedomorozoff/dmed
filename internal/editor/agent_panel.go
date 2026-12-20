@@ -50,6 +50,16 @@ func (m *Model) ensureAgent() tea.Cmd {
 	}
 
 	prov := m.aiProvider(m.cfg.AI.Model)
+	if prov != nil {
+		// The background runner and the sub-agents it spawns are a second
+		// door to the network: wrap the provider so the active data boundary
+		// is enforced there too, not only on the chat/inline/ghost paths.
+		prov = consentProvider{
+			inner:   prov,
+			allowed: func() bool { return m.cfg.AI.RequestAllowed() },
+			reason:  m.t("ai.consent_required"),
+		}
+	}
 
 	m.agentQueue = agent.NewQueue(m.bus)
 	m.agentRunner = agent.NewRunner(prov, m.agentQueue)
@@ -75,7 +85,13 @@ func (m *Model) ensureAgent() tea.Cmd {
 	// may not touch anything outside the project root, no matter what path the
 	// model produced.
 	m.agentApplier.Root = m.baseDir()
-	m.agentCommit = &agent.Committer{Repo: m.repo, Bus: m.bus}
+	m.agentCommit = &agent.Committer{Bus: m.bus}
+	// A nil *vcs.Repo must not be stored in the interface field: a typed nil
+	// is non-nil, and Commit would call Stage on it and panic in every
+	// project that is not a git repository.
+	if m.repo != nil {
+		m.agentCommit.Repo = m.repo
+	}
 	m.agentCh = make(chan struct{}, 1)
 
 	m.bus.Subscribe(events.EventAgentUpdated, func(e events.Event) {
@@ -538,6 +554,13 @@ func (m *Model) loadAgentChange(idx int) {
 		return
 	}
 	c := task.Changes[idx]
+	if c.Binary {
+		// A blob has no lines to split: show the changed bytes as offset rows.
+		m.agentReviewLeft, m.agentReviewRight, m.agentReviewRows = binaryChangeRows(c)
+		m.agentReviewOffY = 0
+		m.agentReviewOffX = 0
+		return
+	}
 	orig := c.Orig
 	prop := c.New
 	if !strings.HasSuffix(orig, "\n") {
@@ -640,20 +663,40 @@ func (m *Model) acceptAgentReview() {
 		return
 	}
 
+	commitFailed := false
 	if err := m.agentCommit.Commit(paths, task.Prompt); err != nil {
+		commitFailed = true
 		m.msg = m.t("msg.agent_commit_fail", err.Error())
 	} else {
-		// Open every created/modified file in a new tab (or focus an existing
-		// tab) and reload clean buffers so the changes are immediately visible.
-		for _, p := range paths {
+		m.msg = m.t("msg.agent_applied_files", created, modified)
+	}
+	// Refresh what was written whether or not the git commit landed: the
+	// bytes are on disk already, and a stale view is a lie either way. Text
+	// files still open in tabs only after a clean commit, as before.
+	for _, p := range paths {
+		full := agentFullPath(m.baseDir(), filepath.ToSlash(p))
+		if m.hexOpen && sameHexPath(m.hexPath, full) {
+			// A blob stays in the grid even if the edited byte made it look
+			// like text: this is still the file the grid shows, not a reason
+			// to open a second view of it.
+			_ = m.tryOpenHex(m.hexPath)
+			continue
+		}
+		if !commitFailed {
 			m.openAiFile(filepath.ToSlash(p), true)
 		}
-		m.msg = m.t("msg.agent_applied_files", created, modified)
 	}
 
 	m.agentQueue.SetStatus(task.ID, agent.StatusApplied)
 	m.agentReviewMode = false
-	m.restoreAgentPanel()
+	if m.hexOpen {
+		// The edited blob is reloaded in the grid; keep it in front rather
+		// than moving focus to a panel that would paint over it.
+		m.agentOpen = false
+		m.agentFocus = false
+	} else {
+		m.restoreAgentPanel()
+	}
 }
 
 // restoreAgentPanel brings the task list back on screen after a diff review
@@ -730,7 +773,13 @@ func agentFullPath(base, rel string) string {
 func (m *Model) rejectAgentReview() {
 	m.agentQueue.SetStatus(m.agentReviewTaskID, agent.StatusDone)
 	m.agentReviewMode = false
-	m.restoreAgentPanel()
+	if m.hexOpen {
+		// The grid is still on the original bytes; return to it directly.
+		m.agentOpen = false
+		m.agentFocus = false
+	} else {
+		m.restoreAgentPanel()
+	}
 	m.msg = m.t("msg.agent_discarded")
 }
 

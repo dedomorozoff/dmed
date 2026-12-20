@@ -206,12 +206,12 @@ func (m Model) pluginStoreExtraRows() int {
 func (m Model) contextBottomExtraRows() int {
 	switch {
 	case m.diffViewOpen,
-		m.sqlOpen,
+		m.sqlOpen, m.tblOpen, m.logOpen, m.hexOpen,
 		m.aiReviewMode, m.agentReviewMode, m.chatReviewMode, m.projReplReview, m.agentPrompt,
 		m.askReq != nil,
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
 		m.aiFixReviewMode, m.conflictOpen, m.treeConfirm != "", m.quitConfirm,
-		m.aiCfgOpen, m.promptSave, m.promptOpen,
+		m.aiConsentOpen, m.aiCfgOpen, m.promptSave, m.promptOpen,
 		m.searchOpen, m.gotoOpen, m.lspRenameOpen, m.lspAddOpen, m.lspInstallConfirm, m.hoverOpen, m.sigOpen:
 		return 1
 	case m.gitInputMode():
@@ -246,6 +246,18 @@ func (m Model) viewHeight() int {
 func (m Model) contextBottomRow() string {
 	if m.diffViewOpen {
 		return m.diffBottom()
+	} else if m.tblOpen {
+		return m.tableBottom()
+	} else if m.logOpen {
+		if m.logInput != logInputNone {
+			return m.logInputLine()
+		}
+		return m.logBottom()
+	} else if m.hexOpen && !m.agentReviewMode {
+		if m.hexEditMode {
+			return m.hexEditBottom()
+		}
+		return m.hexBottom()
 	} else if m.sqlOpen {
 		switch {
 		case m.sqlEdit != nil:
@@ -283,6 +295,8 @@ func (m Model) contextBottomRow() string {
 		return m.treeConfirmLine()
 	} else if m.quitConfirm {
 		return m.quitLine()
+	} else if m.aiConsentOpen {
+		return m.aiConsentBottom()
 	} else if m.aiCfgOpen {
 		if m.aiCfgEdit {
 			return m.aiCfgEditLine()
@@ -341,15 +355,23 @@ func (m Model) View() tea.View {
 	h := m.viewHeight()
 	rows := make([]string, 0, h+2)
 	rows = append(rows, m.tabBar())
-	if m.diffViewOpen {
-		rows = append(rows, m.diffViewRows(h)...)
+	if m.aiConsentOpen {
+		rows = append(rows, m.aiConsentPanel(h)...)
+	} else if m.diffViewOpen {
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.diffViewRows(h)))...)
 	} else if m.sqlOpen {
-		rows = append(rows, m.sqliteViewRows(h)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.sqliteViewRows(h)))...)
+	} else if m.tblOpen {
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.tableViewRows(h)))...)
+	} else if m.logOpen {
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.logViewRows(h)))...)
+	} else if m.hexOpen && !m.agentReviewMode {
+		rows = append(rows, m.composeChatRail(m.composeSidebar(m.hexViewRows(h)))...)
 	} else if m.gitOpen && (m.gitMode == gitModeStatus || m.gitMode == gitModeLog) && len(m.diffRows) > 0 {
 		// Inline diff preview: show side-by-side diff of selected file/commit
 		// in the editor area while the git panel is open.
 		diffRows := m.renderSideBySide(m.diffHeadLines, m.diffRightLines, m.diffRows, m.diffOffsetY, m.diffOffsetX, m.editorAreaWidth(), h, m.diffHeadSyntax, m.diffRightSyntax)
-		rows = append(rows, m.composeSidebar(diffRows)...)
+		rows = append(rows, m.composeChatRail(m.composeSidebar(diffRows))...)
 	} else if m.aiReviewMode {
 		rows = append(rows, m.renderSideBySide(m.aiReviewLeft, m.aiReviewRight, m.aiReviewRows, m.aiReviewOffY, m.aiReviewOffX, m.width, h, nil, nil)...)
 	} else if m.aiFixReviewMode {
@@ -608,6 +630,12 @@ func (m Model) renderPaneRows(paneIdx, h, totalW int) []string {
 	// from the buffer, which a picture tab keeps deliberately empty.
 	if t.img != nil {
 		return m.imageRows(t, h, totalW)
+	}
+	// A Markdown preview replaces the rows the same way, but the buffer behind
+	// it is the real document: the rows are rendered from it on demand and the
+	// pane shows them instead of the source lines.
+	if t.md != nil {
+		return m.mdPreviewRows(t, h, totalW)
 	}
 	gw := m.gutterWidthForTab(t)
 	contentW := totalW - gw
@@ -929,18 +957,30 @@ func (m Model) tabLabel(i int) string {
 	t := &m.tabs[i]
 	name := fmt.Sprintf(" %d:%s ", i+1, t.name(m.baseDir()))
 	if t.buf.Dirty() {
-		name += "* "
+		name += "*"
+	}
+	// The close affordance is shown on hover; the space is always reserved so
+	// tabs do not shift when the pointer moves across the bar.
+	if m.hoverTab == i {
+		name += " × "
+	} else {
+		name += "   "
 	}
 	return name
+}
+
+// tabHidden reports whether a tab is omitted from the tab bar. The untitled
+// placeholder is hidden when a project is open and a real tab exists beside
+// it, but never when it is the only tab.
+func (m Model) tabHidden(i int) bool {
+	return m.root != "" && m.tabs[i].path == "" && len(m.tabs) > 1
 }
 
 func (m Model) tabBar() string {
 	var parts []string
 	activeTab := m.activeTabIndex()
 	for i := range m.tabs {
-		// When a directory is opened, the placeholder untitled tab is not
-		// shown in the tab bar.
-		if m.root != "" && m.tabs[i].path == "" {
+		if m.tabHidden(i) {
 			continue
 		}
 		name := m.tabLabel(i)
@@ -1569,10 +1609,9 @@ func (m Model) gitLogPanel(h int) []string {
 }
 
 // diffViewRows renders the side-by-side HEAD vs buffer view: left column is
-// the old text, right column the current text. The diff rail is drawn over
-// the full editor width (no sidebar while the diff is open).
+// the old text, right column the current text.
 func (m Model) diffViewRows(h int) []string {
-	return m.renderSideBySide(m.diffHeadLines, m.diffRightLines, m.diffRows, m.diffOffsetY, m.diffOffsetX, m.width, h, m.diffHeadSyntax, m.diffRightSyntax)
+	return m.renderSideBySide(m.diffHeadLines, m.diffRightLines, m.diffRows, m.diffOffsetY, m.diffOffsetX, m.editorAreaWidth(), h, m.diffHeadSyntax, m.diffRightSyntax)
 }
 
 // renderSideBySide renders a two-column diff view. Used by git diff, AI inline
@@ -1900,6 +1939,10 @@ func (m Model) chatPanel(h int) []string {
 			case "todo-done":
 				st = chatTodoDoneStyle
 			case "notice":
+				st = chatNoticeStyle
+			case "check-label":
+				st = chatToolLabelStyle
+			case "check":
 				st = chatNoticeStyle
 			case "err":
 				st = gitDelStyle
@@ -3333,8 +3376,19 @@ func (m Model) statusBar() string {
 		mid = statusStyle.Render("  " + m.msg)
 	}
 	right := ""
+	rightStyle := statusStyle
 	if !perPane {
-		right = m.t("status.lncol", t.buf.CurLine()+1, t.buf.Col()+1)
+		if t.md != nil {
+			// A preview draws no caret: the source's line and column are still
+			// there, but nothing on screen shows them, so the row says what the
+			// pane is showing instead of a position nobody can check. The chip
+			// is also the button back to the source: a click on it is matched
+			// by mdPreviewButtonBox, the same way Esc returns from the keys.
+			right = " " + m.t("status.md_preview") + " "
+			rightStyle = statusHiStyle
+		} else {
+			right = m.t("status.lncol", t.buf.CurLine()+1, t.buf.Col()+1)
+		}
 	}
 	fileInfo := ""
 	langTag := ""
@@ -3347,13 +3401,21 @@ func (m Model) statusBar() string {
 		}
 	}
 	hint := ""
-	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
+	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.sqlOpen && !m.tblOpen && !m.logOpen && !m.hexOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
 		hint = m.t("")
+		// A Markdown tab shown as source carries its own affordance: the file is
+		// prose displayed as bytes, and the chord that renders it belongs beside
+		// the file format the reader already looks at. Without it the preview is
+		// a command nobody discovers from the file itself — which is the one
+		// problem a view mode has that an editing command does not.
+		if t.md == nil && looksLikeMarkdown(t.path) {
+			hint = m.t("status.md_hint")
+		}
 		if m.layout != splitNone {
 			hint += m.t("status.f8_pane")
 		}
 	}
-	rightBar := hintStyle.Render(hint) + langStyle.Render(langTag) + statusStyle.Render(fileInfo) + statusStyle.Render(right)
+	rightBar := hintStyle.Render(hint) + langStyle.Render(langTag) + statusStyle.Render(fileInfo) + rightStyle.Render(right)
 
 	// The active file name already lives in the tab bar, so the status line
 	// only carries the icon strip, the split marker and the git branch.

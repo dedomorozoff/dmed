@@ -30,6 +30,15 @@ const (
 	maxLineBytes = 64 * 1024
 )
 
+// Exported bounds for the other bounded stream in the editor (internal/logview).
+// They are aliases, not a second set of numbers: "the run dock's bound" in the
+// roadmap is the same limit both panels must enforce.
+const (
+	RingLines    = ringLines
+	RingBytes    = ringBytes
+	MaxLineBytes = maxLineBytes
+)
+
 // Task is one run configuration: a name the user picks, the shell command, and
 // where the suggestion came from ("config", "go.mod", ...).
 type Task struct {
@@ -82,6 +91,17 @@ type Session struct {
 	// cannot change after the exit.
 	tests  TestRun
 	parsed bool
+}
+
+// ShellArgs returns the executable and arguments that run a command line the
+// same way Start does. A checker that must not stream output can use it
+// without re-implementing the Unix/Windows shell split.
+func ShellArgs(command string) (string, []string) {
+	cmd := shellCommand(command)
+	if len(cmd.Args) == 0 {
+		return cmd.Path, nil
+	}
+	return cmd.Path, cmd.Args[1:]
 }
 
 // Start launches task in dir. The shell is the platform's (sh -c on Unix,

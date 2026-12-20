@@ -6,7 +6,8 @@ Guidance for AI coding agents working on this repository.
 
 dmed is a terminal code editor (Bubbletea/TUI in Go) with AI agents as
 first-class participants. It is well past the original "single-file skeleton":
-milestones M0–M7 of [ROADMAP.md](ROADMAP.md) are done (version 0.11.1) — the
+milestones M0–M15 of [ROADMAP.md](ROADMAP.md) are done, and the Post-M15
+strategy is mostly landed (version 0.11.1) — the
 editor has splits, multi-cursor, rope-based buffers, syntax highlighting,
 file watching, git integration, AI chat/inline/ghost, a background agent
 queue with diff-review, LSP client (diagnostics, definition, rename, code
@@ -322,7 +323,29 @@ The code is split into focused internal packages:
   strip + paged row grid, immediate cell edits through `internal/sqlitedb`),
   `imageview.go` (picture tabs: ASCII/half-block render via
   `internal/imgprev`, empty buffer + decoded frames, read-only key
-  handling, scroll, GIF tick chain), `plugins.go`, `plugin_store.go`,
+  handling, scroll, GIF tick chain), `mdpreview.go` (the Markdown preview: a
+  *display mode* of the tab, `t.md != nil`, not a second document — the buffer
+  behind it is the real file, so a dirty README previews what the next save
+  writes, `Ctrl+S` still writes it and nothing here can lose an edit. The
+  renderer is a hand-rolled CommonMark subset over the same inline parser the
+  chat transcript uses (`parseInlineMD` takes the style set, so one parser
+  paints a message and a document), and fenced code goes through
+  `syntax.HighlightFence` so the fence's own language name picks the lexer. Rows
+  are cached on the tab keyed by the **buffer pointer plus its change counter**
+  and the width — asking a 200 KB document for its text every frame allocates it
+  every frame, and a replaced pointer is exactly what an external reload looks
+  like. The preview keeps its own scroll offset (`mdView.off`) instead of the
+  pane's `offsetY`, because one source line is several rendered rows; and it
+  excludes itself from the breadcrumb strip and the sticky headers the way a
+  picture does, since both are rows about a caret that is not on screen. Every
+  key that would edit is answered here — as is a paste (`tea.PasteMsg`) and a
+  click (`clickBuffer`) — because a preview paints text that looks editable; a
+  `path:line` jump drops the preview instead, in `openLocation`. The
+  `markdown preview` chip on the status line is a button, not just a label: a
+  click inside its painted cell calls `toggleMarkdownPreview` and returns to
+  the source (`mdPreviewButtonBox` reads the box back from the stripped row so
+  the hit test cannot drift from the layout), the same way `Esc` does), `plugins.go`,
+  `plugin_store.go`,
   `lsp.go` (server lifecycle: lazy spawn, the generation-stamped death report —
   a crash is announced with the server's own first stderr line and the respawn
   line after it carries the exit status, while a `Close` the editor asked for
@@ -338,7 +361,17 @@ The code is split into focused internal packages:
   capped at `hoverBudget` (half the terminal), the way every other docked panel
   does; before that the overflow went off the bottom of the screen and took the
   status bar with it),
-  `ai_settings.go`, `model_pick.go` ("AI: Switch Model…": a generation-stamped
+  `ai_settings.go`, `ai_consent.go` (first-run AI data boundary: on a fresh
+  install `main.go` calls `MaybeAskAIConsent`, which opens one mandatory
+  question — local / own key / public demo — before anything is sent. Stored
+  as `[ai] consent` via `config.WriteAIConsent`, enforced by
+  `AIConfig.EffectiveConsent`/`RequestAllowed` on every request path (chat,
+  inline, fix, ghost, model pick, the agent runner's `consentProvider`),
+  while an existing configured provider is its own answer. `DMED_AI_CONSENT`
+  skips the modal for scripted runs; palette **AI: Data Boundary...** reopens
+  it; a keyless fallback session marks itself in the chat header, not in the
+  status bar),
+  `model_pick.go` ("AI: Switch Model…": a generation-stamped
   provider list in the outline's panel shape; the pick lands on the chat model,
   `[ai] model` and the cached provider through the wizard's save, and a switch
   to the already-active model writes no file), `theme_picker.go` (the `[theme]` panel and `syntaxFor`: it rows
@@ -444,7 +477,9 @@ The code is split into focused internal packages:
   `Updates` is a one-slot wake, so a burst of lines collapses into one repaint.
   Stopping kills the process *tree* (`Setpgid` + negative-pid kill on Unix,
   `taskkill /T /F` on Windows) — otherwise a stopped `go test` leaves its
-  compiled children behind.
+  compiled children behind. `RingLines`/`RingBytes`/`MaxLineBytes` are exported
+  aliases of those limits for the log viewer: one bound, not two numbers that
+  drift apart.
 - `internal/agent/` — background AI agents (the project-rule core).
   `queue.go` — thread-safe task queue with progress/cancel; each worker
   registers its own `Wake()` channel (one Enqueue signals all of them, so a
@@ -455,10 +490,16 @@ The code is split into focused internal packages:
   `Change.Orig` still matches on-disk content (stale patches reject the whole
   series) and writes all-or-nothing with rollback; `commit.go` turns an
   approved, applied series into a single git commit. See `model.go` for the
-  `Task`/`Change`/`Status` lifecycle. `subagent.go` adds a delegated task
-  (`Task.Kind = sub`, `Queue.EnqueueSub`): its own tool loop driven by a
-  `ToolExecutor` the editor supplies, reviewed through the very same panel and
-  Applier, so delegation cannot become a back door around review.
+  `Task`/`Change`/`Status` lifecycle. `Change.Binary` marks a blob edit:
+  `Applier.Validate` compares its bytes exactly (no whitespace tolerance), the
+  diff review renders it as byte rows, and `Change.MarshalJSON`/`UnmarshalJSON`
+  base64-encode `Orig`/`New` so `.dmed_agent.json` cannot corrupt invalid
+  UTF-8. `Queue.EnqueueReview` adds an already-reviewed human change (the hex
+  edit) in `StatusReview` without waking a worker. `subagent.go` adds a
+  delegated task (`Task.Kind = sub`, `Queue.EnqueueSub`): its own tool loop
+  driven by a `ToolExecutor` the editor supplies, reviewed through the very
+  same panel and Applier, so delegation cannot become a back door around
+  review.
 - `internal/ai/` — LLM providers: `provider.go` interface, `ollama.go`
   (local), `openai.go` (OpenAI-compatible, SSE streaming). `[ai]` config.
   `Config.APIPath`/`ModelsPath` exist because "OpenAI-compatible" does not mean
@@ -475,7 +516,11 @@ The code is split into focused internal packages:
 - `internal/config/` — INI `.dmed.conf` loader (`[editor]`, `[ai]`, `[agent]`,
   `[ui]`, `[plugins]`, `[debug]`, `[lsp]`, `[keys]`, `[theme]`); priority defaults <
   global < project < env vars; hot-reload on save; `WriteAI`/`WriteLang` merge
-  helpers.
+  helpers. `session.go` is the in-memory half: `EncodeSession` writes a versioned,
+  checksummed base64 envelope into `DMED_SESSION_CONFIG`, and `Load` applies it
+  *after* files and env vars, so `dmed ssh` can carry a whole resolved `Config` —
+  keys, theme, LSP/MCP/run maps, AI secrets — without writing it remotely. A
+  malformed, wrong-version or tampered envelope is ignored whole, never partially.
   `[keys]` maps an *action name* to chords and config deliberately does not check
   the spelling — only the editor knows which keys exist, so `ResolveKeys` validates
   and reports. `[theme]` is the same open-ended case one layer on: a key is a chroma
@@ -554,6 +599,51 @@ The code is split into focused internal packages:
   action); views and WITHOUT ROWID tables are read-only (no rowid address).
   A `.db`/`.sqlite` extension only earns the magic peek in `openPath`: the
   header decides.
+- `internal/tableview/` — TUI-free paged reader for CSV/TSV/JSONL dumps: open
+  samples only the header (a bounded first-records peek for JSONL), then a page
+  seeks to the nearest byte checkpoint and scans forward. A sparse index of one
+  offset per 512 records is what keeps a 2 GB dump opening as fast as a 2 KB one;
+  the whole file is never materialized. Quoted fields are parsed, and a JSONL
+  object with keys outside the discovered shape keeps its raw line rather than
+  being guessed into columns. `DecodeJSONObject` is exported because the log
+  viewer answers the same JSONL question with different semantics; both readers
+  call it, so a value cannot mean one thing in a table and another in a log.
+  The editor's `table_view.go` reuses the SQLite grid painter and shared status
+  row, and is read-only by construction — a table grid must not become a second
+  way to write a file behind review.
+- `internal/logview/` — TUI-free streaming half of the structured-log viewer:
+  `Session` reads a JSONL file or `journalctl -o json` (executed directly with
+  fixed argv, not through a shell — stderr is discarded so its diagnostics do
+  not become log rows) and pushes parsed `Record`s into the run dock's bounded
+  ring. `Filter` matches parsed field values and a substring; `Snapshot` is a
+  fresh answer for the filter on screen, so changing a filter never discards
+  history. `Updates`/`Done` are the same one-slot wake and completion channels
+  the run dock uses, and `Stop` is safe twice. A file's unterminated tail is
+  rewound in follow mode instead of being pushed on every poll; rotation starts
+  over; an over-long line is clipped rather than ending the stream. `-o short`
+  output becomes a short `Record` and `Backend` says so, while an unrecognised
+  shape stays a raw row. The editor's `log_view.go` is a full-screen read-only
+  panel with its own generation-stamped wake: a stale source cannot repaint a
+  newer one, and its prompt is a separate pane so typed filter text never
+  reaches the buffer.
+- `internal/parquetview/` — TUI-free Parquet page reader: the footer is opened
+  once, `SeekToRow` plus a bounded `Read` into a `map[string]any` answers one
+  page, and top-level schema fields become the columns. Pure-Go parquet-go keeps
+  CGO out of the eight-platform cross build. `internal/tableview` folds it into
+  the same columns/cells shape as CSV/TSV/JSONL, so the editor has one grid and
+  one set of chords for every table format.
+- `internal/hexview/` — TUI-free `ReadAt` window behind the binary hex viewer:
+  open is one `Stat` plus one page read, so a blob never loads whole. The
+  editor's `hex_view.go` paints offsets, bytes and an ASCII gutter from that
+  window; arrows walk bytes and wrap rows, paging seeks to an absolute row and
+  End shows the last screen. `e` opens a two-digit byte editor on the cursor
+  byte; Enter builds a binary `agent.Change` (whole-file `Orig`/`New`, capped
+  at 64 MiB, project-relative path) and enqueues it with
+  `Queue.EnqueueReview` — no worker is woken, nothing is sent to the model —
+  then opens the existing agent diff review, which paints the change as
+  offset/old/new byte rows. The grid never writes: accept goes through the
+  atomic `Applier`, reloads the reader at the preserved cursor and keeps the
+  grid in front; reject leaves both the file and the grid untouched.
 - `internal/imgprev/` — TUI-free ASCII terminal preview of images (no TUI
   imports): decodes png/jpeg/gif, renders half-blocks (`▀`, two pixels per
   cell, box-average samples, terminal colour profile via charmbracelet, ASCII
@@ -636,6 +726,17 @@ The code is split into focused internal packages:
   its gated RUN tool and cannot start a task.
 - `internal/ask/` — questions the model asks the user: `Queue.Next` pushes,
   `Answer`/`Cancel` resolve by id, so a round that asks twice keeps both.
+- `internal/verify/` — the pre-review compile check, TUI-free: every proposed
+  Go file is parsed with `go/parser`, and the packages they belong to are
+  type-checked by `go vet -overlay`. The overlay is the point: the toolchain
+  reads the proposal as the package's source while every byte on disk stays
+  what it was, so verification never becomes a second write path. Diagnostics
+  are mapped from the overlay's backing files back to the proposed paths, then
+  sorted, deduped and capped. `GOPROXY=off` keeps an automatic step off the
+  network; a project with no module or a missing `go` gets a `Note`, not a
+  failed review. Only Go is covered today — a Markdown or Python proposal
+  passes through to review untouched, which is why the editor gates the check
+  on a `.go` file instead of pretending to verify everything.
 - `internal/mcp/` — the MCP client (external tool servers): JSON-RPC 2.0 over an
   attached process's stdin/stdout, **newline framing** (the stdio transport is
   not Content-Length; do not "fix" it toward the DAP/LSP shape), the
@@ -680,10 +781,30 @@ The code is split into focused internal packages:
   see `internal/keyseq` above; without that, arrows and F-keys are typed into
   the buffer instead of being pressed. A failed step prints the frame it was
   reading — write the error before closing the pty, or the frame is gone with
-  the alternate screen.
-- `main.go` — CLI entry only (`dmed [dir | files... | file:line[:col]]`, `-h`,
-  `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `setup-ai`,
-  `update`).
+  the alternate screen. `--listen` reuses the same session and step runner for
+  one persistent editor: a script per TCP connection framed by the client's
+  half-close, a status line plus the painted frame as the reply, and an empty
+  script as a snapshot. It binds loopback by default and warns on a non-loopback
+  address; requests are serial so the next script can be chosen from the frame
+  just read, and a bad script is an answer rather than the end of the editor.
+  The virtual screen is guarded by its own mutex because the reader writes it
+  while the driver reads frames.
+- `internal/sshcmd/` — `dmed ssh user@host`: TUI-free remote attach. `Detect`
+  asks one `ssh` call for `$HOME`, `uname -s` and `uname -m`, maps the answer to
+  the Makefile's static-target allowlist and refuses anything else with the raw
+  answer. `EnsureBinary` compares the remote `-v`, cross-builds with
+  `CGO_ENABLED=0` when it is missing or stale, uploads to `~/.dmed/bin` with
+  `scp` and makes it executable; `Launch` attaches with `ssh -t` so the remote
+  editor owns the caller's terminal directly — `--listen` stays a local driver
+  and is not dragged into the remote path. Every `ssh`/`scp`/`go` call goes
+  through injected seams, so a test never dials a host. The config envelope is
+  passed as `DMED_SESSION_CONFIG` in the remote command, not written to a file;
+  `DMED_REMOTE_SESSION=1` stops a Windows client from asking for Win32 input
+  records on behalf of a process that never requested them.
+- `main.go` — CLI entry only (`dmed [dir | files... | file:line[:col]]`, `ssh`,
+  `-h`, `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `--listen`,
+  `setup-ai`, `update`). `printHelp` is the one help text the CLI prints and the
+  tests read; `win32InputAllowed` gates the 9001 private mode for remote sessions.
 - `internal/openpath/` — the one parse of `file[:line[:col]]`, TUI-free so both
   the CLI argument and a clicked `path:line` row can lean on it. It reads from
   the right and only a colon followed by a positive number is a position, which
@@ -732,6 +853,27 @@ Conventions:
   `undoLastAgentApply` looks for, and a bulk rename is ordinary working-tree
   work. Its bytes stay exact: no save policy, since appending a newline to 200
   files is a change nobody reviewed.
+- A proposed Go series from the chat tool loop is compiled **before** the diff
+  review (`internal/verify`, `[ai] self_check`): parse every file, then `go vet
+  -overlay` the packages it touches, so a compile error goes back to the model
+  for one correction instead of to the human. The overlay is not a shortcut to be replaced by a temporary
+  write: verification must never touch the working tree, or the bytes the
+  review shows and the bytes the compiler saw stop being the same bytes. The
+  report joins the transcript as the editor-only `check` role, which
+  `chatRequestMessages` maps to `system` on the wire (a provider never sees a
+  role it does not know). After the one correction the diff still opens, with
+  the first error on the status row and the full report in the transcript: a
+  check that cannot fix is a warning, never a refusal to show the human the
+  change. With `[ai] self_check_tests` (on by default) a last failed plain
+  `go test` is also rerun against the same overlay, narrowed to the tests that
+  failed; a hand-written `-run` filter or any other command is left alone, and
+  a note (no go, no module, timeout) means the tests are not rerun. Generated
+  flags go to `exec` as separate argv entries, never through `cmd /c`: Go
+  quotes them for `CommandLineToArgvW` while cmd.exe parses the raw line with
+  different rules, which put the quotes into `-overlay` on Windows.
+  Diagnostics name the **proposed** side of the overlay — the staging file is
+  deleted as soon as the check returns, and `Report.Merge` keeps both the
+  compile and the test note.
 - Chat tools return one `ToolResult` (text + optional `Change` + optional
   `Park`). Anything that needs a human decision *parks* the loop instead of
   writing a marker into the transcript: the result carries a readable
@@ -840,7 +982,10 @@ editor" are all asserted on frames and files rather than on model internals.
 `dmed --exec` is that transport offered as an interface: the same pty, the same
 frame, driven by a script an agent can write (`internal/execscript`). It is how
 a caller outside the module presses a chord and reads the screen; the harness
-stays the way the module asserts on its own binary.
+stays the way the module asserts on its own binary. `dmed --listen` is the
+interactive twin: one editor, one script per connection, and the frame returned
+before the caller decides the next step (`tests/tui/listen_test.go` drives it
+against the built binary).
 
 Two cheaper layers sit around that harness, and they cover what neither a pty
 nor a unit test states well. `internal/editor/golden_test.go` drives `Update`

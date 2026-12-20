@@ -5,6 +5,9 @@
 package agent
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"dmed/internal/ai"
@@ -30,6 +33,68 @@ type Change struct {
 	Path string // file path relative to the task/target
 	Orig string // original content
 	New  string // proposed content
+	// Binary marks content that is not UTF-8 text (a byte edited in the hex
+	// grid). The diff review renders it as byte rows instead of splitting it
+	// into lines, the Applier compares its bytes exactly rather than with the
+	// text path's whitespace tolerance, and the task store carries it
+	// base64-encoded: encoding/json would otherwise replace every invalid
+	// UTF-8 byte of a blob with U+FFFD.
+	Binary bool
+}
+
+// MarshalJSON keeps a binary change's bytes intact on their way to
+// .dmed_agent.json. A text change keeps the historical field names so a store
+// written before Binary existed still loads.
+func (c Change) MarshalJSON() ([]byte, error) {
+	if c.Binary {
+		return json.Marshal(struct {
+			Path    string
+			Binary  bool
+			OrigB64 string
+			NewB64  string
+		}{
+			Path:    c.Path,
+			Binary:  true,
+			OrigB64: base64.StdEncoding.EncodeToString([]byte(c.Orig)),
+			NewB64:  base64.StdEncoding.EncodeToString([]byte(c.New)),
+		})
+	}
+	return json.Marshal(struct {
+		Path string
+		Orig string
+		New  string
+	}{c.Path, c.Orig, c.New})
+}
+
+// UnmarshalJSON reads either shape back.
+func (c *Change) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Path    string
+		Orig    string
+		New     string
+		Binary  bool
+		OrigB64 string
+		NewB64  string
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	c.Path = raw.Path
+	c.Binary = raw.Binary
+	if !raw.Binary {
+		c.Orig, c.New = raw.Orig, raw.New
+		return nil
+	}
+	orig, err := base64.StdEncoding.DecodeString(raw.OrigB64)
+	if err != nil {
+		return fmt.Errorf("change %s: orig base64: %w", raw.Path, err)
+	}
+	next, err := base64.StdEncoding.DecodeString(raw.NewB64)
+	if err != nil {
+		return fmt.Errorf("change %s: new base64: %w", raw.Path, err)
+	}
+	c.Orig, c.New = string(orig), string(next)
+	return nil
 }
 
 // TaskKind distinguishes how a task is executed: the built-in agent (a single

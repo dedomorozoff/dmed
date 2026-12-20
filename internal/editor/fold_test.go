@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -108,8 +109,34 @@ func TestFoldRangesBlocks(t *testing.T) {
 	}
 }
 
+func TestFoldRangesCachesEmptyResult(t *testing.T) {
+	m := New()
+	m.tabs = []tab{{buf: buffer.Load("a\nb\nc\n")}}
+	b := &m.tabs[0]
+
+	rs1 := b.foldRanges(4)
+	if rs1 == nil || len(rs1) != 0 {
+		t.Fatalf("expected cached empty result, got %#v", rs1)
+	}
+	if b.foldCached == nil {
+		t.Fatal("empty fold result must be stored as a non-nil cache")
+	}
+	rs2 := b.foldRanges(4)
+	if fmt.Sprintf("%p", rs1) != fmt.Sprintf("%p", rs2) {
+		t.Fatal("foldRanges recomputed a no-fold file; cache must hit")
+	}
+
+	// An edit that creates a fold must invalidate the cache, not return the
+	// stale empty result.
+	b.buf = buffer.Load("a\n  b\nc\n")
+	rs3 := b.foldRanges(4)
+	if len(rs3) != 1 || rs3[0] != (foldRange{start: 0, end: 1}) {
+		t.Fatalf("after edit got %+v, want [{0 1}]", rs3)
+	}
+}
+
 // TestFoldMarkerHealsItself: when the buffer is edited so that a folded
-// block stops being a block, the folded marker must not survive it — it would
+// block stops being a block, the folded marker must not survive it - it would
 // hide nothing while making the folded count lie.
 func TestFoldMarkerHealsItself(t *testing.T) {
 	m := New()

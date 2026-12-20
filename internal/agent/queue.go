@@ -102,6 +102,32 @@ func (q *Queue) enqueue(prompt string, kind TaskKind, parent string) Task {
 	return t
 }
 
+// EnqueueReview adds a task that is already in the review state with its
+// changes. It is how an edit that is not an agent run — a byte changed in the
+// hex grid — enters the same review → Applier pipeline: nothing is sent to the
+// model, so no worker is woken, and the task never passes through StatusQueued
+// where a worker could pick it up before its changes are attached.
+func (q *Queue) EnqueueReview(prompt string, changes []Change) Task {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	now := time.Now()
+	q.order++
+	own := make([]Change, len(changes))
+	copy(own, changes)
+	t := Task{
+		ID:      newID(q.order, now),
+		Prompt:  prompt,
+		Status:  StatusReview,
+		Changes: own,
+		Created: now,
+		Updated: now,
+	}
+	q.tasks = append(q.tasks, t)
+	q.publish(t.ID)
+	return t.clone()
+}
+
 // Next removes and returns the oldest queued task, marking it running.
 // It reports false if there is nothing to run.
 //

@@ -166,20 +166,118 @@ func atoiOrZero(s string) int {
 // It refuses anything else: rewriting a build command or a test command the
 // human already filtered would change what the run means without saying so.
 func RerunFailed(command string, names []string) (string, bool) {
-	cmd := strings.TrimSpace(command)
-	if len(names) == 0 {
-		return "", false
-	}
-	if !strings.HasPrefix(cmd, "go test") {
-		return "", false
-	}
-	rest := strings.TrimSpace(strings.TrimPrefix(cmd, "go test"))
-	// A human-written -run is left alone: their filter is a decision.
-	if strings.Contains(" "+rest+" ", " -run") || strings.Contains(" "+rest+" ", " --run") {
+	raw, _, ok := rerunArgs(command, names)
+	if !ok {
 		return "", false
 	}
 	filter := strings.Join(names, "|")
 	// Double quotes: cmd.exe and sh both take them, and a test name never
 	// holds a character either shell would expand inside them.
-	return `go test -run "^(` + filter + `)$"` + " " + rest, true
+	return `go test -run "^(` + filter + `)$"` + " " + raw, true
+}
+
+// RerunFailedArgv is the same rewrite as RerunFailed, but returns the command
+// as argv for a caller that must pass a generated path through verbatim. A
+// command string handed to `cmd /c` cannot carry quotes reliably: Go escapes
+// them for CommandLineToArgvW while cmd.exe parses the raw line with its own
+// rules, so an `-overlay="C:\..."` reaches go with the quotes in the path.
+// Passing each argument separately keeps that path — and the -run filter —
+// exactly as generated on every platform.
+func RerunFailedArgv(command string, names []string) ([]string, bool) {
+	_, rest, ok := rerunArgs(command, names)
+	if !ok {
+		return nil, false
+	}
+	filter := strings.Join(names, "|")
+	return append([]string{"test", "-run=^(" + filter + ")$"}, rest...), true
+}
+
+// rerunArgs answers with the original text and the parsed arguments after
+// `go test`, refusing a command this narrow path must not rewrite. A
+// human-written -run is a decision, whatever spelling it uses: -run Foo,
+// -run=Foo, --run Foo or --run=Foo (with spaces, tabs or an equals sign).
+func rerunArgs(command string, names []string) (string, []string, bool) {
+	if len(names) == 0 {
+		return "", nil, false
+	}
+	cmd := strings.TrimSpace(command)
+	if !strings.HasPrefix(cmd, "go test") {
+		return "", nil, false
+	}
+	tail := cmd[len("go test"):]
+	if tail != "" && !isSpace(tail[0]) {
+		return "", nil, false
+	}
+	rest, ok := testFields(tail)
+	if !ok {
+		return "", nil, false
+	}
+	for _, arg := range rest {
+		name := arg
+		if i := strings.IndexByte(name, '='); i >= 0 {
+			name = name[:i]
+		}
+		if name == "-run" || name == "--run" {
+			return "", nil, false
+		}
+	}
+	return strings.TrimSpace(tail), rest, true
+}
+
+// testFields splits the tail of a go test task into arguments. It is a narrow
+// splitter, not a shell: quotes keep a value with spaces together, and shell
+// syntax that cannot be carried as argv is refused rather than silently
+// reinterpreted as a package pattern.
+func testFields(s string) ([]string, bool) {
+	var out []string
+	var cur strings.Builder
+	var quote byte
+	have := false
+	flush := func() {
+		if have {
+			out = append(out, cur.String())
+			cur.Reset()
+			have = false
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+				continue
+			}
+			// Backslash is a path separator on Windows and a literal on
+			// most shells inside single quotes. Quoting here only keeps a
+			// value with spaces together; it does not reinterpret escapes.
+			cur.WriteByte(c)
+			continue
+		}
+		switch {
+		case c == '\'' || c == '"':
+			quote = c
+			have = true
+		case isSpace(c):
+			flush()
+		case c == '\\' && i+1 < len(s) && isSpace(s[i+1]):
+			// A shell-escaped space has no argv meaning: refusing is safer
+			// than turning one package pattern into two.
+			return nil, false
+		case strings.ContainsRune("|&;<>()$`", rune(c)):
+			return nil, false
+		default:
+			// Keep backslashes verbatim: C:\... is a path, not an escape.
+			cur.WriteByte(c)
+			have = true
+		}
+	}
+	if quote != 0 {
+		return nil, false
+	}
+	flush()
+	return out, true
+}
+
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
 }

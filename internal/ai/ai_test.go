@@ -491,6 +491,23 @@ func TestOpenAICustomAPIPath(t *testing.T) {
 	}
 }
 
+// TestCoarenaBaseURLComposesV1 pins the endpoint shape of the Coarena preset:
+// the base stops at /api, so the default /v1 prefix must compose
+// /api/v1/models and /api/v1/chat/completions (never /api/models or /v1/v1).
+func TestCoarenaBaseURLComposesV1(t *testing.T) {
+	p := NewProvider(Config{Type: OpenAIProvider, URL: "https://coarena.ai/api", Model: "m", APIKey: "k"})
+	op, ok := p.(*openAIProvider)
+	if !ok {
+		t.Fatalf("provider type = %T", p)
+	}
+	if op.url != "https://coarena.ai/api" || op.apiPath != "/v1" || op.modelsPath != "/v1/models" {
+		t.Fatalf("coarena endpoints = url %q api %q models %q", op.url, op.apiPath, op.modelsPath)
+	}
+	if op.apiKey != "k" {
+		t.Fatalf("api key not carried: %q", op.apiKey)
+	}
+}
+
 // TestOpenAIModelListShapes covers the endpoints that claim to be
 // OpenAI-compatible and then answer with something else. Pollinations — the
 // keyless provider — returns a bare array of objects with "name", not the

@@ -7,16 +7,65 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"dmed/internal/buffer"
+	"dmed/internal/tableview"
 )
+
+// closeFileViewers leaves whichever full-screen file viewer is open, so a
+// file opened from the tree, finder or palette is not covered by the viewer
+// of the file it replaces. Each viewer tears down its own reader, session or
+// database handle; the status line is kept because the caller announces the
+// file it is about to open.
+func (m *Model) closeFileViewers() {
+	if !m.diffViewOpen && !m.logOpen && !m.sqlOpen && !m.tblOpen && !(m.hexOpen && !m.agentReviewMode) {
+		return
+	}
+	keepMsg := m.msg
+	if m.diffViewOpen {
+		m.closeDiffView()
+	}
+	if m.logOpen {
+		m.closeLog()
+	}
+	if m.sqlOpen {
+		m.closeSQLite()
+	}
+	if m.tblOpen {
+		m.closeTable()
+	}
+	if m.hexOpen && !m.agentReviewMode {
+		m.closeHex()
+	}
+	m.msg = keepMsg
+}
 
 func (m *Model) openPath(rawPath string) {
 	path := normalizePath(m.baseDir(), rawPath)
+	m.closeFileViewers()
+	// A table dump opens as a paged grid before anything reads it as text.
+	// The extension is only the cheap question; tableview.Open is the real one
+	// and a failure falls through to the ordinary text tab with the reason
+	// left on the status line.
+	if _, ok := tableview.Detect(path); ok {
+		if err := m.tryOpenTable(path); err == nil {
+			m.msg = m.t("msg.table_opened", filepath.Base(path))
+			return
+		} else if _, statErr := os.Stat(path); statErr == nil {
+			m.msg = m.t("msg.table_failed", err.Error())
+		}
+	}
 	// Refuse to load obvious binary/non-text files as text buffers: rendering
 	// them as text corrupts the UI. Images and SQLite files have their own
 	// dedicated open paths below.
 	if !looksLikeImage(path) && !sqlitePathCandidate(path) {
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 			if !isPlausibleText(path) {
+				// A blob is not "unsupported" any more: the byte grid is the
+				// honest way to look at it. ReadAt keeps that cheap even for
+				// a file far larger than memory.
+				if hexErr := m.tryOpenHex(path); hexErr == nil {
+					m.msg = m.t("msg.hex_opened", filepath.Base(path))
+					return
+				}
 				m.msg = "binary file not supported"
 				return
 			}
@@ -181,6 +230,7 @@ func (m *Model) closeTabAt(idx int) tea.Cmd {
 
 func (m *Model) focusOrOpen(rawPath string) {
 	path := normalizePath(m.baseDir(), rawPath)
+	m.closeFileViewers()
 	for i := range m.tabs {
 		if m.tabs[i].path == path {
 			m.setActiveTab(i)
@@ -283,6 +333,7 @@ func (m *Model) shutdown() {
 	m.cancelChat()
 	m.killTerminal()
 	m.stopRunOnExit()
+	m.stopLogOnExit()
 	if m.agentCancel != nil {
 		m.agentCancel()
 		m.agentCancel = nil

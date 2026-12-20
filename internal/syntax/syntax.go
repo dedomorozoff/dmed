@@ -266,7 +266,41 @@ func (h *Highlighter) lexerFor(filename, text string) chroma.Lexer {
 // while the rest is still being tokenized. The callback may return false to
 // stop the tokenizing.
 func (h *Highlighter) HighlightLines(filename, text string, fn func(line HighlightedLine) bool) {
-	iterator, err := h.lexerFor(filename, text).Tokenise(nil, text)
+	highlightThrough(h.lexerFor(filename, text), text, fn)
+}
+
+// HighlightFence tokenizes one fenced code block of a Markdown file.
+//
+// The lexer is chosen by the fence's own language name first: a fence says
+// ```go, which names a language rather than a file, and lexers.Match reads a
+// path — so the two questions cannot share an answer. A name chroma does not
+// know falls through to the content analysis and then to the plain fallback,
+// because a fence whose label is a typo must still render as code: uncoloured
+// is a worse view, an empty block is a lie about the file.
+func (h *Highlighter) HighlightFence(lang, text string) []HighlightedLine {
+	var lexer chroma.Lexer
+	if lang != "" {
+		lexer = lexers.Get(lang)
+	}
+	if lexer == nil && text != "" {
+		lexer = lexers.Analyse(text)
+	}
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+	var out []HighlightedLine
+	highlightThrough(chroma.Coalesce(lexer), text, func(line HighlightedLine) bool {
+		out = append(out, line)
+		return true
+	})
+	return out
+}
+
+// highlightThrough is the one tokenizer loop: split every token on newlines so
+// a line is finished before the next one starts, and let the callback stop the
+// walk early (a highlight pass for text the buffer has moved past is dropped).
+func highlightThrough(lexer chroma.Lexer, text string, fn func(line HighlightedLine) bool) {
+	iterator, err := lexer.Tokenise(nil, text)
 	if err != nil {
 		return
 	}
@@ -289,6 +323,14 @@ func (h *Highlighter) HighlightLines(filename, text string, fn func(line Highlig
 				curLine = append(curLine, tok)
 			}
 		}
+	}
+	// A trailing '\n' produced one last empty segment (the "line after" the
+	// terminal newline). The buffer does not count it as a line, and emitting
+	// it makes the highlight one line longer than buf.LineCount() on every
+	// newline-terminated file — which the editor reads as a line-count
+	// mismatch and clears the cache on every keystroke.
+	if strings.HasSuffix(text, "\n") {
+		return
 	}
 	fn(curLine)
 }

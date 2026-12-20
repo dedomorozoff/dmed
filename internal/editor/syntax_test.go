@@ -213,3 +213,43 @@ func TestSyntaxHighlightWaitsForQuiet(t *testing.T) {
 		t.Fatal("the finished pass must be stored")
 	}
 }
+
+// A same-line edit must keep the previous highlight visible until the new pass
+// lands. Clearing it on every keystroke made the whole file flash plain text
+// while typing (the line-count guard misfired because a newline-terminated
+// buffer has one fewer line than the highlighter's trailing segment).
+func TestSyntaxHighlightKeepsCacheWhileTypingSameLine(t *testing.T) {
+	m := syntaxTestModel(t)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = next.(Model)
+
+	msg, ok := drainSyntax(&m, 5*time.Second)
+	if !ok {
+		t.Fatal("no highlighting pass arrived")
+	}
+	next, _ = m.Update(msg)
+	m = next.(Model)
+
+	t0 := &m.tabs[0]
+	if t0.syntaxCached == nil || !t0.syntaxComplete {
+		t.Fatal("expected a complete highlight before typing")
+	}
+	lines := t0.buf.LineCount()
+	cached := len(t0.syntaxCached)
+	if cached != lines {
+		t.Fatalf("highlight lines %d must match buffer lines %d", cached, lines)
+	}
+
+	next, _ = m.Update(tea.KeyPressMsg{Text: "x"})
+	m = next.(Model)
+	t1 := &m.tabs[0]
+	if t1.syntaxCached == nil {
+		t.Fatal("typing a character must not clear the highlight cache")
+	}
+	if len(t1.syntaxCached) != lines {
+		t.Fatalf("cached lines changed on same-line edit: got %d want %d", len(t1.syntaxCached), lines)
+	}
+	if !t1.syntaxPending {
+		t.Fatal("a fresh pass must be scheduled after the edit")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"dmed/internal/config"
 	"dmed/internal/dap"
 )
 
@@ -123,6 +124,8 @@ func TestAskAIAboutStopSendsTheFrame(t *testing.T) {
 	m := New(path)
 	m.width, m.height = 80, 24
 	m.chatModel = "test-model"
+	m.cfg.AI.Consent = config.ConsentLocal
+	m.cfg.AI.OllamaURL = config.DefaultOllamaURL
 	m.dapRunState = dapStopped
 	m.dapCurPath = path
 	m.dapCurLine = 4

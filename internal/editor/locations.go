@@ -81,6 +81,12 @@ func (m *Model) openLocation(path string, line, col int) {
 	if t == nil {
 		return
 	}
+	// A jump names a source position, and a preview shows no source: the tab
+	// returns to its text so the line the reader asked for is the line they
+	// land on, instead of a caret moving behind a document they cannot see it in.
+	if t.md != nil {
+		t.md = nil
+	}
 	m.placeCaret(t, line, col)
 	m.clampScroll()
 	m.msg = m.t("msg.run_location", m.relPath(path), t.buf.CurLine()+1)

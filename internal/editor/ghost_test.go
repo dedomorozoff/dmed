@@ -8,6 +8,7 @@ import (
 
 	"dmed/internal/ai"
 	"dmed/internal/buffer"
+	"dmed/internal/config"
 )
 
 // fakeProvider streams a fixed list of deltas then returns, standing in for an
@@ -42,6 +43,8 @@ func TestGhostTriggerStreamsAndShows(t *testing.T) {
 	m.height = 30
 	m.tabs = []tab{{buf: buffer.Load("func foo() {\n")}}
 	m.initPanes()
+	m.cfg.AI.Consent = config.ConsentLocal
+	m.cfg.AI.OllamaURL = config.DefaultOllamaURL
 	m.ai = &fakeProvider{pieces: []string{"fmt.Println()", "\n}"}}
 
 	cmd := m.ghostTrigger()
@@ -195,6 +198,8 @@ func TestScheduleGhostStampsAndGuards(t *testing.T) {
 	m := New()
 	m.tabs = []tab{{buf: buffer.Load("x\n")}}
 	m.initPanes()
+	m.cfg.AI.Consent = config.ConsentLocal
+	m.cfg.AI.OllamaURL = config.DefaultOllamaURL
 	m.ai = &fakeProvider{pieces: []string{"y"}}
 	// GhostAuto default true comes from cfg; New loaded Defaults.
 	cmd := m.scheduleGhost()

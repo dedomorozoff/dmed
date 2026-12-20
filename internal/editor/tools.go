@@ -99,6 +99,17 @@ func (m *Model) aiResponseTimeout() time.Duration {
 // chat that prompts and code now leave the machine, with the config key to turn
 // it off. Anything a user chose is never overridden.
 func (m *Model) tryFreeFallback() bool {
+	// The first-run consent is a boundary, not a suggestion: local and own-key
+	// answers forbid the public keyless fallback even when nothing configured
+	// answers, and the boundary marker on the status bar stays honest. An
+	// empty consent (tests, legacy configs) keeps the old behaviour; demo
+	// consent explicitly allows it.
+	if m.cfg.AI.Consent == config.ConsentLocal || m.cfg.AI.Consent == config.ConsentOwn {
+		return false
+	}
+	if !m.cfg.AI.RequestAllowed() {
+		return false
+	}
 	if m.aiFallback || !m.cfg.AI.FreeFallback || !m.cfg.AI.Unconfigured() {
 		return false
 	}

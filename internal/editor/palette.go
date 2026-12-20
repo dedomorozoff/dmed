@@ -53,10 +53,14 @@ func (m *Model) getPaletteCommands() []commandItem {
 		{id: "word_wrap", title: "cmd.word_wrap_t", desc: "cmd.word_wrap_d", action: func(m *Model) tea.Cmd { m.toggleWordWrap(); return nil }},
 		{id: "sticky", title: "cmd.sticky_t", desc: "cmd.sticky_d", action: func(m *Model) tea.Cmd { m.toggleSticky(); return nil }},
 		{id: "breadcrumbs", title: "cmd.breadcrumbs_t", desc: "cmd.breadcrumbs_d", action: func(m *Model) tea.Cmd { return m.toggleBreadcrumbs() }},
+		{id: "markdown_preview", title: "cmd.md_preview_t", desc: "cmd.md_preview_d", action: func(m *Model) tea.Cmd { m.toggleMarkdownPreview(); return nil }},
 		{id: "run_task", title: "cmd.run_t", desc: "cmd.run_d", action: func(m *Model) tea.Cmd { m.openRunPalette(); return nil }},
 		{id: "run_stop", title: "cmd.run_stop_t", desc: "cmd.run_stop_d", action: func(m *Model) tea.Cmd { m.stopRun(); return nil }},
 		{id: "run_close", title: "cmd.run_close_t", desc: "cmd.run_close_d", action: func(m *Model) tea.Cmd { m.closeRun(); return nil }},
 		{id: "run_open_loc", title: "cmd.run_loc_t", desc: "cmd.run_loc_d", action: func(m *Model) tea.Cmd { m.openRunLocation(); return nil }},
+		{id: "log_file", title: "cmd.log_file_t", desc: "cmd.log_file_d", action: func(m *Model) tea.Cmd { m.startLogPathPrompt(); return nil }},
+		{id: "log_journal", title: "cmd.log_journal_t", desc: "cmd.log_journal_d", action: func(m *Model) tea.Cmd { return m.openLogJournal(true) }},
+		{id: "log_journal_snap", title: "cmd.log_journal_snap_t", desc: "cmd.log_journal_snap_d", action: func(m *Model) tea.Cmd { return m.openLogJournal(false) }},
 		{id: "term_open_loc", title: "cmd.term_loc_t", desc: "cmd.term_loc_d", action: func(m *Model) tea.Cmd { m.openTerminalLocationAtCursor(); return nil }},
 		{id: "problems", title: "cmd.problems_t", desc: "cmd.problems_d", action: func(m *Model) tea.Cmd {
 			if m.problemsOpen {
@@ -140,8 +144,10 @@ func (m *Model) getPaletteCommands() []commandItem {
 			return nil
 		}},
 		{id: "ai_chat", title: "cmd.ai_chat_t", desc: "cmd.ai_chat_d", action: func(m *Model) tea.Cmd { m.toggleChat(); return nil }},
-		{id: "debug_ask_ai", title: "cmd.debug_ask_ai_t", desc: "cmd.debug_ask_ai_d", action: func(m *Model) tea.Cmd { return m.askAIAboutStop() }},		{id: "ai_inline", title: "cmd.ai_inline_t", desc: "cmd.ai_inline_d", action: func(m *Model) tea.Cmd { m.startInlineRequest(); return nil }},
+		{id: "debug_ask_ai", title: "cmd.debug_ask_ai_t", desc: "cmd.debug_ask_ai_d", action: func(m *Model) tea.Cmd { return m.askAIAboutStop() }},
+		{id: "ai_inline", title: "cmd.ai_inline_t", desc: "cmd.ai_inline_d", action: func(m *Model) tea.Cmd { m.startInlineRequest(); return nil }},
 		{id: "ai_settings", title: "cmd.ai_settings_t", desc: "cmd.ai_settings_d", action: func(m *Model) tea.Cmd { return m.startAISettings() }},
+		{id: "ai_consent", title: "cmd.ai_consent_t", desc: "cmd.ai_consent_d", action: func(m *Model) tea.Cmd { m.openAIConsent(); return nil }},
 		{id: "model_pick", title: "cmd.model_pick_t", desc: "cmd.model_pick_d", action: func(m *Model) tea.Cmd { return m.openModelPick() }},
 		{id: "ai_mode", title: "cmd.ai_mode_t", desc: "cmd.ai_mode_d", action: func(m *Model) tea.Cmd { m.toggleMode(); return nil }},
 		{id: "dap_settings", title: "cmd.dap_settings_t", desc: "cmd.dap_settings_d", action: func(m *Model) tea.Cmd { m.startDAPCfg(); return nil }},

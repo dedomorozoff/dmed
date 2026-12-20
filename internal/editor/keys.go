@@ -359,6 +359,7 @@ const (
 	actViewTree     keyAct = "view.tree"
 	actViewWordWrap keyAct = "view.word-wrap"
 	actViewSticky   keyAct = "view.sticky"
+	actViewMarkdown keyAct = "view.markdown"
 )
 
 // globalBindings answer regardless of which pane or overlay has focus: the
@@ -651,6 +652,10 @@ var editorBindings = map[string]bindingDef{
 	}, 0},
 	"alt+v": {actViewSticky, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.toggleSticky()
+		return nil, true
+	}, 0},
+	"ctrl+alt+m": {actViewMarkdown, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
+		m.toggleMarkdownPreview()
 		return nil, true
 	}, 0},
 	"alt+b": {actGitBlame, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -1211,14 +1216,40 @@ func (m *Model) dispatchKey(s string, msg tea.KeyPressMsg) tea.Cmd {
 // dispatchPanes gives the pane or overlay that currently owns the keyboard
 // first claim on the key, before the editor's own bindings are considered.
 func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if m.aiConsentOpen {
+		return m.handleAIConsent(s, msg), true
+	}
 	if m.conflictOpen {
 		return m.handleConflict(s), true
 	}
-	if m.diffViewOpen {
-		return m.handleDiffView(s), true
-	}
-	if m.sqlOpen {
-		return m.handleSqlite(s, msg), true
+	// Full-screen viewers share the editor area with the sidebar (see
+	// composeSidebar), so they yield while the tree owns the keyboard:
+	// otherwise arrows would keep scrolling the blob/table/sqlite/log/diff
+	// under a panel that looks focused.
+	if !m.treeFocus {
+		if m.diffViewOpen {
+			return m.handleDiffView(s), true
+		}
+		// The log viewer owns its input row as well as the grid: a filter prompt
+		// must receive typed text instead of the editor's bindings.
+		if m.logOpen {
+			if m.logInput != logInputNone {
+				return m.handleLogInput(s, msg), true
+			}
+			return m.handleLog(s, msg), true
+		}
+		if m.sqlOpen {
+			return m.handleSqlite(s, msg), true
+		}
+		if m.tblOpen {
+			return m.handleTable(s, msg), true
+		}
+		// A hex edit opens the agent review without closing the grid: the
+		// review takes the keyboard (and the screen) while both are true, and the
+		// grid is still there, untouched, when the review ends.
+		if m.hexOpen && !m.agentReviewMode {
+			return m.handleHex(s, msg), true
+		}
 	}
 	if m.agentReviewMode {
 		return m.handleAgentReview(s, msg), true
@@ -1415,6 +1446,13 @@ func (m *Model) handleTailBindings(s string, msg tea.KeyPressMsg) (tea.Cmd, bool
 	// scrolling, hunk jumps) and drops the rest.
 	if t := m.cur(); t != nil && t.img != nil {
 		return m.handleImageKey(s), true
+	}
+	// A Markdown preview owns its keys for the same reason, with one difference:
+	// the buffer behind it is real text, so a key that slipped through would
+	// edit a document the reader is not looking at. handleMarkdownKey answers the
+	// workspace keys, Esc for the source, and says why it drops the rest.
+	if t := m.cur(); t != nil && t.md != nil {
+		return m.handleMarkdownKey(s), true
 	}
 	return nil, false
 }

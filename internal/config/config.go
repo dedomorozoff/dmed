@@ -3,6 +3,8 @@ package config
 import (
 	"bufio"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -184,6 +186,17 @@ const (
 	ModePlan Mode = "plan"
 )
 
+// First-run AI consent choices. Stored in `[ai] consent` and written by
+// WriteAIConsent; an empty value means the question has not been answered yet.
+const (
+	// ConsentLocal keeps every AI request on the machine (Ollama / LM Studio / vLLM).
+	ConsentLocal = "local"
+	// ConsentOwn points the editor at the user's own provider and key.
+	ConsentOwn = "own"
+	// ConsentDemo allows the keyless public Pollinations demo.
+	ConsentDemo = "demo"
+)
+
 type AIConfig struct {
 	Provider     string // ollama | openai
 	Model        string
@@ -227,6 +240,11 @@ type AIConfig struct {
 	// on by default because a dead AI with no explanation is a worse first run;
 	// set it to false to keep every request on the machine.
 	FreeFallback bool
+	// Consent is the first-run answer to "where may AI requests go?": empty
+	// (not asked yet), ConsentLocal, ConsentOwn or ConsentDemo. WriteAIConsent
+	// sets it and WriteAI leaves it alone, so the settings wizard cannot
+	// overwrite the boundary the user chose on first launch.
+	Consent string
 	// APIPath / ModelsPath override the OpenAI-compatible endpoint paths, for
 	// providers that speak the protocol somewhere other than /v1.
 	APIPath    string
@@ -247,6 +265,19 @@ type AIConfig struct {
 	// costs the model nothing; off puts the request back behind Enter and
 	// the manual chord.
 	GhostAuto bool
+	// SelfCheck verifies a proposed change before its diff is shown: the Go
+	// files are parsed, and the packages they belong to are type-checked by
+	// `go vet -overlay`, which substitutes the proposal for the files on disk
+	// without writing one byte. A compile error goes back to the model for
+	// one correction instead of to the human. It is on by default; a project
+	// with no Go module simply has nothing to compile.
+	SelfCheck bool
+	// SelfCheckTests reruns the last failed plain `go test` task against the
+	// same overlay before review, narrowed to the tests that failed. It only
+	// fires when a failed task is on screen and the command is one this narrow
+	// path can safely rewrite; a hand-written filter or any other command is
+	// left alone.
+	SelfCheckTests bool
 	// Mode_ is the agent mode ("plan" | "act"). The trailing underscore avoids
 	// colliding with the Mode() accessor.
 	Mode_ string
@@ -280,6 +311,105 @@ func (a AIConfig) Unconfigured() bool {
 		a.APIPath == d.APIPath &&
 		a.ModelsPath == d.ModelsPath &&
 		a.SystemPrompt == d.SystemPrompt
+}
+
+// IsLocalURL reports whether raw names a host on this machine: localhost (or a
+// *.localhost name), 127.0.0.0/8, or ::1. A value without a scheme is accepted
+// as an http URL because the wizard has always let people type host:port.
+func IsLocalURL(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		u, err = url.Parse("http://" + raw)
+	}
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// LocalEndpoint reports whether the configured endpoint is on this machine, so
+// the local consent boundary can be checked against what a request would dial.
+func (a AIConfig) LocalEndpoint() bool {
+	return IsLocalURL(a.OllamaURL)
+}
+
+// isPollinationsHost reports whether raw points at the public Pollinations
+// demo host (or a subdomain of it).
+func isPollinationsHost(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		u, err = url.Parse("http://" + raw)
+	}
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	return host == "pollinations.ai" || strings.HasSuffix(host, ".pollinations.ai")
+}
+
+// FreeDemo reports whether the configured endpoint is the keyless public
+// Pollinations demo. The endpoint URL decides when one is set so a hand-edited
+// custom server is never mistaken for the free provider; the label is the
+// fallback for a config whose URL was left empty.
+func (a AIConfig) FreeDemo() bool {
+	if strings.TrimSpace(a.OllamaURL) != "" {
+		return isPollinationsHost(a.OllamaURL)
+	}
+	p := PollinationsPreset()
+	return strings.EqualFold(strings.TrimSpace(a.Provider), p.Name) ||
+		strings.EqualFold(strings.TrimSpace(a.Provider), "pollinations")
+}
+
+// EffectiveConsent is the privacy boundary this configuration is actually
+// under. An explicit answer wins; otherwise an untouched configuration is
+// unanswered (so nothing is sent until the user chooses), a local endpoint is
+// local, the Pollinations demo is demo, and anything else the user configured
+// is their own provider. This is what keeps upgrades from the pre-consent
+// editor working without asking an already-configured user again.
+func (a AIConfig) EffectiveConsent() string {
+	if c := normalizeConsent(a.Consent); c != "" {
+		return c
+	}
+	if a.Unconfigured() {
+		return ""
+	}
+	if a.LocalEndpoint() {
+		return ConsentLocal
+	}
+	if a.FreeDemo() {
+		return ConsentDemo
+	}
+	return ConsentOwn
+}
+
+// RequestAllowed enforces the effective boundary: local allows only a loopback
+// endpoint, own allows any configured endpoint except the free demo, demo
+// allows the demo (and whatever else the user changed to), and an unanswered
+// boundary allows nothing.
+func (a AIConfig) RequestAllowed() bool {
+	switch a.EffectiveConsent() {
+	case ConsentLocal:
+		return a.LocalEndpoint()
+	case ConsentOwn:
+		return !a.FreeDemo()
+	case ConsentDemo:
+		return true
+	default:
+		return false
+	}
 }
 
 // UIConfig holds UI-related settings.
@@ -344,6 +474,8 @@ func Settings(cfg Config) []Setting {
 		{"ai", "allow_run", cfg.AI.AllowRun},
 		{"ai", "mcp_ask", strconv.FormatBool(cfg.AI.MCPAsk)},
 		{"ai", "ghost_auto", strconv.FormatBool(cfg.AI.GhostAuto)},
+		{"ai", "self_check", strconv.FormatBool(cfg.AI.SelfCheck)},
+		{"ai", "self_check_tests", strconv.FormatBool(cfg.AI.SelfCheckTests)},
 		{"ai", "api_path", cfg.AI.APIPath},
 		{"ai", "models_path", cfg.AI.ModelsPath},
 		{"agent", "context_max", strconv.Itoa(cfg.Agent.ContextMax)},
@@ -453,7 +585,10 @@ func Defaults() Config {
 			MCPAsk: true,
 			// Ghost completes on a pause, not only after Enter.
 			GhostAuto: true,
-			Mode_:     string(ModeAct),
+			// A proposal is compiled before the human is asked to review it.
+			SelfCheck:      true,
+			SelfCheckTests: true,
+			Mode_:          string(ModeAct),
 			SystemPrompt: "You are a helpful coding assistant inside the dmed editor. " +
 				"Answer concisely, in the language the user writes in. You have tools: EDIT creates " +
 				"or rewrites a whole file, READ reads a file, SEARCH finds text, LIST_DIR and GLOB " +
@@ -572,6 +707,13 @@ func Load(projectRoot string) Config {
 			cfg.AI.AllowRun = v
 		}
 	}
+	if v := normalizeConsent(os.Getenv("DMED_AI_CONSENT")); v != "" {
+		cfg.AI.Consent = v
+	}
+
+	// A carried session wins over local files and env vars: that is what lets
+	// `dmed ssh` use the caller's settings without writing them remotely.
+	applySession(&cfg, os.Getenv(SessionEnv))
 
 	return cfg
 }
@@ -722,6 +864,11 @@ func loadFile(path string, cfg *Config) {
 		if v, ok := s["free_fallback"]; ok {
 			cfg.AI.FreeFallback = parseBool(v)
 		}
+		if v, ok := s["consent"]; ok {
+			// An unknown value is kept as "", so the first-run question is
+			// asked again rather than trusting a spelling nobody implements.
+			cfg.AI.Consent = normalizeConsent(v)
+		}
 		if v, ok := s["api_path"]; ok {
 			cfg.AI.APIPath = v
 		}
@@ -738,6 +885,12 @@ func loadFile(path string, cfg *Config) {
 		}
 		if v, ok := s["ghost_auto"]; ok {
 			cfg.AI.GhostAuto = parseBool(v)
+		}
+		if v, ok := s["self_check"]; ok {
+			cfg.AI.SelfCheck = parseBool(v)
+		}
+		if v, ok := s["self_check_tests"]; ok {
+			cfg.AI.SelfCheckTests = parseBool(v)
 		}
 		// mcp.<name> = command [args...] attaches an external MCP tool
 		// server over stdio; an empty value removes one the other config
@@ -1009,11 +1162,35 @@ func WriteAI(path string, ai AIConfig) (int, error) {
 		{"allow_run", ai.AllowRun},
 		{"api_path", ai.APIPath},
 		{"models_path", ai.ModelsPath},
+		{"self_check", strconv.FormatBool(ai.SelfCheck)},
+		{"self_check_tests", strconv.FormatBool(ai.SelfCheckTests)},
 	}
 	// tools_enabled / tools_disabled are deliberately absent: they are a
 	// curated, hand-edited whitelist, and the wizard must not clobber it when
 	// it rewrites the [ai] section.
 	return writeSection(path, "ai", known)
+}
+
+// normalizeConsent folds a written consent value to one of the three choices;
+// anything else (including empty) becomes "".
+func normalizeConsent(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case ConsentLocal:
+		return ConsentLocal
+	case ConsentOwn:
+		return ConsentOwn
+	case ConsentDemo:
+		return ConsentDemo
+	}
+	return ""
+}
+
+// WriteAIConsent sets the `[ai] consent` value in the INI file at path,
+// preserving all other content. It is separate from WriteAI so the settings
+// wizard's 13-key rewrite never touches the consent marker.
+func WriteAIConsent(path, consent string) error {
+	_, err := writeSection(path, "ai", [][2]string{{"consent", normalizeConsent(consent)}})
+	return err
 }
 
 // writeSection merges the given key/value pairs into the INI section at path,
@@ -1252,6 +1429,11 @@ func AIPresets() []AIPreset {
 		{Name: "OpenAI", Kind: "openai", BaseURL: "https://api.openai.com", Model: "gpt-4o-mini", APIKey: true},
 		{Name: "DeepSeek", Kind: "openai", BaseURL: "https://api.deepseek.com", Model: "deepseek-chat", APIKey: true},
 		{Name: "Groq", Kind: "openai", BaseURL: "https://api.groq.com", Model: "llama-3.3-70b-versatile", APIKey: true},
+		// Coarena's Model API is OpenAI-compatible under /api/v1: the bare
+		// base ends at /api so the default /v1 prefix composes the endpoint.
+		// A personal key is minted at https://coarena.ai/account/api; its
+		// free models are covered by a daily free allowance.
+		{Name: "Coarena", Kind: "openai", BaseURL: "https://coarena.ai/api", APIKey: true},
 		{Name: "LM Studio (local)", Kind: "openai", BaseURL: "http://localhost:1234"},
 		{Name: "vLLM (local)", Kind: "openai", BaseURL: "http://localhost:8000"},
 		{Name: "Unsloth (local)", Kind: "openai", BaseURL: "http://localhost:8000", APIKey: true},

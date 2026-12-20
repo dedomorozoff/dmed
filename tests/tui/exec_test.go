@@ -28,6 +28,7 @@ func execScript(t *testing.T, dir, script string, args ...string) (string, error
 	cmd.Env = append(cmd.Environ(),
 		"TERM=xterm-256color",
 		"DMED_LANG=en",
+		"DMED_AI_CONSENT=demo",
 		"HOME="+dir,
 		"USERPROFILE="+dir,
 	)

@@ -90,6 +90,9 @@ func (m *Model) submitInlineRequest() tea.Cmd {
 	if instruction == "" || m.aiInlineBusy {
 		return nil
 	}
+	if m.aiConsentBlocked() {
+		return nil
+	}
 	m.ai = m.aiProvider(m.chatModel)
 	if m.chatModel == "" {
 		m.pickChatModel()

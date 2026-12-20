@@ -90,7 +90,7 @@ func isolateEditor(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
-	for _, k := range []string{"DMED_LANG", "DMED_PROVIDER", "DMED_MODEL", "DMED_API_KEY", "DMED_OLLAMA_URL"} {
+	for _, k := range []string{"DMED_LANG", "DMED_AI_CONSENT", "DMED_PROVIDER", "DMED_MODEL", "DMED_API_KEY", "DMED_OLLAMA_URL"} {
 		t.Setenv(k, "")
 	}
 }

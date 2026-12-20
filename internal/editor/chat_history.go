@@ -153,10 +153,11 @@ func (m *Model) resetChatConversation() {
 	m.chatBusy = false
 	m.chatQueue = nil
 	m.chatToolRound = 0
+	m.chatSelfChecks = 0
 	m.chatIn = nil
 	m.chatScroll = 0
 	m.chatReviewMode = false
-	m.clearChatParks()
+	m.discardChatPending()
 	m.askReq = nil
 	m.askIn = nil
 	m.askSel = 0

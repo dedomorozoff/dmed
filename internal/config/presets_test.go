@@ -32,6 +32,13 @@ func TestAIPresetsCoverBasics(t *testing.T) {
 				t.Fatalf("unsloth preset must speak openai with a key on localhost:8000, got %+v", p)
 			}
 		}
+		if p.Name == "Coarena" {
+			// The base stops at /api: the provider appends the default /v1,
+			// giving Coarena's OpenAI-compatible /api/v1/chat/completions.
+			if p.Kind != "openai" || !p.APIKey || p.BaseURL != "https://coarena.ai/api" {
+				t.Fatalf("coarena preset must speak openai with a key at https://coarena.ai/api, got %+v", p)
+			}
+		}
 	}
 }
 

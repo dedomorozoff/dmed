@@ -23,11 +23,13 @@ type foldRange struct {
 }
 
 // foldRanges returns the foldable blocks of the tab's buffer. Results are
-// cached against the buffer text and tab width exactly like the wrap
-// segments, so an unchanged buffer re-uses the previous scan.
+// cached against the buffer's change counter, the tab width and the buffer
+// pointer — not the buffer text: materializing the whole file into a string
+// for a comparison would copy it on every render, and a render does this more
+// than once. An unchanged buffer re-uses the previous scan.
 func (t *tab) foldRanges(tabW int) []foldRange {
-	text := t.buf.Text()
-	if t.foldCached != nil && t.foldText == text && t.foldTabW == tabW {
+	changes := t.buf.Changes()
+	if t.foldCached != nil && t.foldBuf == t.buf && t.foldChanges == changes && t.foldTabW == tabW {
 		return t.foldCached
 	}
 	n := t.buf.LineCount()
@@ -46,7 +48,7 @@ func (t *tab) foldRanges(tabW int) []foldRange {
 		start, indent int
 	}
 	var stack []open
-	var rs []foldRange
+	rs := []foldRange{}
 	// parents maps a block's start line to the start line of the block that
 	// encloses it (-1 at the top level). The sticky context needs the whole
 	// enclosing chain of one line, and a parent link is what makes that walk
@@ -97,8 +99,9 @@ func (t *tab) foldRanges(tabW int) []foldRange {
 	}
 	t.foldCached = rs
 	t.foldParents = parents
-	t.foldText = text
+	t.foldChanges = changes
 	t.foldTabW = tabW
+	t.foldBuf = t.buf
 	return rs
 }
 

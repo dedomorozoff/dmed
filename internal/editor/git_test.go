@@ -421,7 +421,7 @@ func TestGitDiffView(t *testing.T) {
 	}
 
 	m := New(f)
-	m.width, m.height = 80, 24
+	m.width, m.height = 120, 30
 
 	m = press(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	if len(m.gitFiles) != 1 {
@@ -435,7 +435,7 @@ func TestGitDiffView(t *testing.T) {
 		t.Fatalf("setup: diff must be taller than viewport, rows=%d h=%d", len(m.diffRows), m.viewHeight())
 	}
 
-	half := (m.width - 1) / 2
+	half := m.leftRailWidth() + (m.editorAreaWidth()-1)/2
 	rows := plainRows(m.View().Content)
 	foundOld, foundNew, foundAdded := false, false, false
 	for _, row := range rows {

@@ -27,8 +27,8 @@ func TestHighlightTokensAndStyles(t *testing.T) {
 	h := New("monokai")
 	code := "package main\n"
 	hl := h.HighlightBuffer("main.go", code)
-	if len(hl) != 2 { // the text ends with a newline, so there is an empty line
-		t.Fatalf("expected 2 lines, got %d", len(hl))
+	if len(hl) != 1 { // one buffer line; the trailing newline is not a line
+		t.Fatalf("expected 1 line, got %d", len(hl))
 	}
 	line := hl[0]
 	if len(line) != len([]rune("package main")) {
@@ -164,4 +164,42 @@ func TestEmbeddedLanguages(t *testing.T) {
 	if !hasInterp {
 		t.Fatal("template-string interpolation was not tokenized")
 	}
+}
+
+// TestHighlightFencePicksTheLexerByName pins the reason HighlightFence exists
+// at all: a fence label is a language name, not a file path, and a name the
+// registry does not know must still tokenize (as the plain fallback) rather
+// than dropping the block.
+func TestHighlightFencePicksTheLexerByName(t *testing.T) {
+	h := New("monokai")
+	code := "func main() {}\n"
+	hl := h.HighlightFence("go", code)
+	if len(hl) < 1 || len(hl[0]) != len([]rune("func main() {}")) {
+		t.Fatalf("fence not tokenized by name: %d lines, first %d runes", len(hl), firstLen(hl))
+	}
+	found := false
+	for _, tok := range hl[0] {
+		if tok == chroma.KeywordDeclaration || tok == chroma.NameFunction {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("`go fence was not tokenized as Go")
+	}
+
+	// An unknown label must not lose the block.
+	hl = h.HighlightFence("not-a-language", "plain words here\n")
+	if len(hl) < 1 {
+		t.Fatal("an unknown fence label produced no lines")
+	}
+	if len(hl[0]) != len([]rune("plain words here")) {
+		t.Fatalf("unknown fence kept %d runes, want %d", len(hl[0]), len([]rune("plain words here")))
+	}
+}
+
+func firstLen(hl []HighlightedLine) int {
+	if len(hl) == 0 {
+		return 0
+	}
+	return len(hl[0])
 }

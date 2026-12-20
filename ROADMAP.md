@@ -1257,11 +1257,22 @@ point of writing them down is not to plan the same work twice.
       three terminal encodings (Kitty key code, win32 bundled text, raw control
       byte) to prove the model normalizes them to one palette. `-update`
       rewrites the goldens; no new dependency.
-- [ ] **First-run AI consent.** Partly here: `free_fallback`, the `CLOUD`
-      badge the chat header shows while the keyless provider is in use, the
-      wizard's warning and `Unconfigured()`. Missing is the one question on
-      first launch (local / own key / public demo) and a boundary marker that
-      stays on the status bar, not just in the chat panel. Still open.
+- [x] **First-run AI consent.** Done 2026-12-16: a fresh install (no
+      provider, no key, no stored answer) opens one mandatory question before
+      anything is sent — **Local (Ollama)**, **My own provider and key** (opens
+      AI preferences), or **Public demo (Pollinations)**. The answer lives in
+      `[ai] consent` (`local|own|demo`, written by `config.WriteAIConsent` so
+      the wizard's `WriteAI` never touches it), `AIConfig.EffectiveConsent` /
+      `RequestAllowed` enforce it on every request path (chat, inline, ghost,
+      fix, model pick, the background agent runner and its sub-agents), and an
+      existing configured provider is accepted as its own answer (upgrade
+      inference) instead of asking again. `Esc` does not dismiss the question
+      (Ctrl+C quits); `DMED_AI_CONSENT=demo|local|own` skips it for scripted
+      runs (the TUI harness pins `demo`), plus the palette command **AI: Data
+      Boundary...** to reopen the question. The `AI:LOCAL` / `AI:CLOUD`
+      status-bar chip originally recorded here was removed 2026-12-19: the
+      status bar is for editor state, and a keyless fallback session marks
+      itself in the chat header.
 - [x] **Deterministic diff and undo.** `agent.Applier` validates every
       `Change.Orig` against the bytes on disk, refuses the whole series when one
       moved, applies all-or-nothing with rollback, and `undoLastAgentApply`
@@ -1292,9 +1303,26 @@ point of writing them down is not to plan the same work twice.
       answer is an ordinary turn and any fix still lands as a reviewed diff. The
       prompt builder is a plain value with its own tests: what a model reads is
       the feature, and it should be assertable without an adapter running.
-- [ ] **Self-healing loop.** Feed LSP diagnostics and the last run's exit code
-      back as a verification step before a diff is presented, so the agent can
-      correct its own compile error instead of handing it to the human.
+- [x] **Self-healing loop, compile before review.** Done 2026-12-12:
+      `internal/verify` parses every proposed Go file and type-checks the
+      packages it touches through `go vet -overlay` — the toolchain reads the
+      proposal as the package's source while the working tree stays untouched,
+      so verification is never a second write path. The chat runs it before
+      `startChatReview`; a compile error becomes a `check` message (a `system`
+      message on the wire) and earns the model one correction round. After
+      that the diff still opens, with the first error on the status row and the
+      full report in the transcript, because a check that cannot fix is a
+      warning and not a refusal to show the change. `[ai] self_check = false`
+      turns it off, and a non-Go proposal takes the old path — there is nothing
+      this checker can honestly answer for it. The LSP diagnostics of an open
+      file and the last run's exit code are **not** part of this step: both
+      describe the bytes already on disk, and a proposal that is not on disk
+      yet needs the overlay.
+- [x] **Self-healing loop, the run half.** Done: the last failed plain `go
+      test` task is rerun against the proposal through the same overlay,
+      narrowed to the tests that failed (`internal/verify`, `internal/run`
+      `ShellArgs`, `internal/editor/verify.go`). A hand-written `-run` filter
+      or any other command is left alone.
 - [x] **MCP client.** `internal/mcp` speaks stdio JSON-RPC (newline framing),
       `[ai] mcp.<name>` attaches servers, calls park for a human y/n, plan mode
       drops `mcp_` names. Missing: the SSE transport.
@@ -1305,35 +1333,60 @@ point of writing them down is not to plan the same work twice.
       `tests/tui` still drives a pty from Go for its own assertions. The command
       names already existed (`--dump-keys actions`), so a script names a
       command, not a keystroke.
-- [ ] **`dmed --listen`** — the other half of the scripted driver: an editor
-      that keeps running and accepts a script over a socket, so a caller can
-      look at the screen between steps and decide what to type next. `--exec`
-      is the batch form and covers the "open, press, assert" case; a listener
-      needs a framing, a port story and a lifetime that survives the request.
+- [x] **`dmed --listen`** — done 2026-12-16. The interactive half of the scripted
+      driver: one editor stays in a pty and serves one script per TCP connection,
+      sharing `--exec`'s grammar, pty session and frame. EOF (client half-close)
+      frames a request; the reply is `ok` or `error: …` plus the painted screen,
+      and an empty script is a snapshot. The default bind is `127.0.0.1:0` with
+      the assigned address printed on stdout; a non-loopback bind is warned
+      about. Requests are serial and a bad one leaves the editor alive; a
+      `quit` step ends both the editor and the listener.
 
 ### Phase 3 — the bare server
 
-- [ ] **`dmed ssh user@host`** — detect the remote OS/arch, upload the matching
-      static binary if it is not there, launch it, and carry `.dmed.conf` and the
-      AI settings over the session instead of writing secrets to the remote disk.
-- [ ] **Parquet, CSV/TSV and JSONL viewers** — a table where the SQLite browser's
-      grid already is: a header row, column widths, and paging over the *file*
-      rather than loading it. CSV/TSV is the cheap one (the quoted-field parser
-      and the grid exist); JSONL/ndjson flattens each object's keys into columns
-      and keeps a raw row for the objects that do not fit the shape; Parquet buys
-      the format a server-side dump is actually written in and costs one pure-Go
-      reader (parquet-go, no CGO — checked against the 8-platform cross build
-      before it lands). The reader is a pager, not a slice: a 2 GB dump has to
-      open in the same time as a 2 KB one, or the viewer is useless exactly where
-      it is needed.
-- [ ] **Hex viewer, then a byte editor** — offset, bytes and an ASCII gutter,
-      with the same paging, so a blob can be looked at on a machine that has no
-      `xxd` and no GUI. Read-only is the first half and the honest promise;
-      editing a byte comes later and through one write path: a byte change is a
-      `Change` with its `Orig`, applied atomically by `agent.Applier` and
-      reviewed in the diff view — a hex grid must not become a second way to
-      write files behind the review gate.
-- [ ] **journald and structured-log viewer** — `journalctl -o json` and a JSONL
+- [x] **`dmed ssh user@host`** — Done 2026-12-18: `internal/sshcmd` asks the host
+      for `$HOME`/`uname` in one call, maps the pair to the Makefile's static
+      targets, cross-builds and uploads a matching CGO-free binary when the remote
+      copy is missing or stale, and attaches with `ssh -t`. A versioned,
+      checksummed `DMED_SESSION_CONFIG` envelope carries the fully resolved
+      `Config` — including keys, theme, LSP/MCP maps and AI secrets — in memory;
+      `config.Load` applies it after files and env, so nothing secret is written
+      remotely. Win32 input mode is suppressed in a remote session.
+- [x] **CSV/TSV and JSONL viewers.** Done 2026-12-16: `internal/tableview` opens
+      a dump by seeking, not by loading it — one sparse byte index entry per 512
+      records, a bounded header sample for JSONL, and one page in memory. CSV
+      quoting and CR/LF are parsed, TSV uses tabs, and a JSONL object with keys
+      outside the discovered shape keeps its raw line in the grid instead of
+      being split into wrong cells. `internal/editor/table_view.go` reuses the
+      SQLite browser's grid painting and shared status row: arrows move,
+      PgUp/PgDn page, Home starts, End counts once on demand, Esc closes. The
+      reader is read-only by construction, so there is no second write path.
+- [x] **Parquet viewer.** Done 2026-12-16: `internal/parquetview` reads a
+      footer and one page at a time through pure-Go parquet-go (no CGO; the
+      8-platform cross build is checked). `internal/tableview` exposes it as the
+      same columns/cells/rows shape as CSV/TSV/JSONL, so the editor's one grid
+      paints all four formats — no second panel and no second set of chords.
+      Opening seeks to a row instead of loading the file, which is what keeps a
+      large dump as cheap to open as a small one.
+- [x] **Hex viewer (read-only half).** Done 2026-12-16: a binary file opens as
+      an offset/hex/ASCII grid instead of being refused; `internal/hexview`
+      reads one window with `ReadAt`, so opening a blob is one stat and one
+      page. Arrows move byte by byte and wrap rows, PgUp/PgDn page, Home starts
+      and End puts the last byte at the bottom of the window, Esc closes. The
+      editor reuses the grid painter and shared status row, and nothing in the
+      view can write — the status line names the byte offset, not a text
+      position.
+- [x] **Byte editing in the hex grid.** Done 2026-12-18: `e` opens a two-digit
+      byte editor on the cursor byte (`Esc`/`x` cancels, `Backspace` erases).
+      Enter reads the exact disk bytes, builds a `Change{Binary: true}` with
+      one byte replaced and enqueues it through `Queue.EnqueueReview` (no
+      model request, no worker wake), then opens the existing agent diff
+      review as offset/old/new byte rows. `Applier.Validate` compares binary
+      bytes exactly, the task store base64-encodes them, and accept applies
+      atomically, commits and reloads the grid at the same cursor; reject
+      leaves the file and the grid untouched. Edits are capped at 64 MiB, must
+      stay inside the project root and cannot be a no-op byte.
+- [x] **journald and structured-log viewer** — `journalctl -o json` and a JSONL
       file read through one streaming parser: a level filter, a field filter and
       a substring query, plus a follow mode that appends while the journal or the
       file grows. The bound is the run dock's: a ring of 2000 lines / 1 MiB that
@@ -1343,14 +1396,30 @@ point of writing them down is not to plan the same work twice.
       journal that answers nothing structured. The JSONL parser is the table's,
       one file over; what differs is the question — a dump is read as *data*
       (columns, paging, sort), a log as a *stream* (follow, filters, the ring),
-      and the two must not grow two readers.
-- [ ] **Markdown preview** — a tab that renders the file instead of showing its
+      and the two must not grow two readers. Done 2026-12-19: the palette opens
+      **Log: Open File…**, **Log: Follow Journal** and **Log: Journal Snapshot**
+      into a full-screen read-only panel; `f`, `/`, `=`, `l`, `x`, `d`, `o` and
+      `r` drive the stream, with generation-stamped wakes so a superseded source
+      cannot repaint the current one.
+- [x] **Markdown preview** — a tab that renders the file instead of showing its
       bytes: headings, lists, fenced code (painted by the highlighter already in
       the binary), tables, quotes, links. The README's promise is a bare server
       with no browser on it, and a README is the first file anyone opens there.
       Rendered from the buffer, so a dirty file previews what is about to be
       saved, and a hand-rolled subset of CommonMark — a full engine is a
-      dependency the binary does not need to carry.
+      dependency the binary does not need to carry. Done 2026-12-10:
+      `Ctrl+Alt+M` (palette **View: Markdown Preview**) renders the tab in place
+      — the same tab, the buffer untouched, `Esc` back to the source — with
+      ATX headings, bullet/ordered/task lists under a hanging indent, fenced
+      code painted by `syntax.HighlightFence` (the fence's own language name
+      picks the lexer), block quotes with a bar, tables sized to their contents
+      and truncated rather than allowed past the edge, rules, and inline
+      code/emphasis/links/images. The rows are cached per tab on the buffer's
+      change counter, the preview keeps its own scroll offset, and every key
+      that would edit is dropped with "the preview is read-only" — a click and
+      a paste included, because a preview paints text that looks editable.
+      The `markdown preview` chip on the status line is a button: a click on it
+      returns to the source, the same as `Esc`.
 - [ ] **Listening ports & processes** (pure-Go `/proc` on Linux) as a palette
       command, so `launch_request = attach` has a PID to point at.
 
@@ -1437,7 +1506,7 @@ What it has that we do not, and what each gap is worth:
 | LSP server stderr and state | status glyph, `lsp:<server>` output panel | the exit is reported on its own with the server's first stderr line; **LSP: Server Log** opens the tail in the text panel | took (2026-12-08) |
 | Search include/exclude globs | two glob fields beside the query | `g` opens `files:`/`skip:` fields in Find in Project | took (2026-12-08) |
 | Open at a position from the shell | `ttt file.go:42:5`, several folders, `--workspace` | `dmed file.go:42:5`; one root | took the `:line[:col]` (2026-12-08) |
-| Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `--exec` — the same verbs, batch only (`--listen` still open) | took the batch form |
+| Scripted driving of the editor | `--exec "key ctrl+p; type x; screenshot p"`, `--listen` + `POST /exec` | `--exec` and `--listen`: one script per TCP connection, frame streamed back | took both (2026-12-07 / 2026-12-16) |
 | Fuzz harness | random keys/mouse/resize on a simulated screen, replayable seeds, Docker-gated | `make chaos`: seeded keys/mouse/resize/palette commands, replayable seed, no pty and no Docker | took (2026-12-08) |
 | Outline without a server | LSP symbols, Go/Markdown fallback | LSP symbols, built-in Go/Markdown fallback on `Ctrl+Alt+O` | took the fallback (2026-12-08) |
 | Plugin install from a git URL, per-capability approval | both | a store over one repo listing, no approval | take the install; the approval once a stranger's plugin is one keypress away |
@@ -1491,9 +1560,9 @@ What that says about our own list, in order of what waiting costs:
 
 1. **`--exec`/`--listen` is about us, not about ttt.** The pitch is that agents
    are first-class participants, and an agent could not open the editor, press a
-   chord, read the screen and assert. `--exec` answers the batch form (2026-12-07);
-   `--listen` is the interactive half, and `--dump-keys actions` already prints
-   the command names a script would use.
+   chord, read the screen and assert. `--exec` answers the batch form (2026-12-07),
+   `--listen` the interactive one (2026-12-16), and `--dump-keys actions`
+   prints the command names a script would use.
 2. **The LSP gaps are the cheapest parity.** Signature help, range formatting,
    format-on-save and inline squiggles each close a daily friction against a
    client that already has the plumbing.

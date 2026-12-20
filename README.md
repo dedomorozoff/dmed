@@ -57,6 +57,7 @@ into is exactly where you cannot `apt install` a toolchain.
   the language server, or from the built-in Go/Markdown scan before it is up.
   Click a segment to jump; a narrow pane drops the left end, never the name
   you are in. Toggle from the palette.
+- **Markdown preview** (`Ctrl+Alt+M`, palette "View: Markdown Preview"): the tab renders instead of showing its source — headings, bullet/numbered/task lists under a hanging indent, fenced code in the colours of its own language, quotes, tables and links. Rendered from the *buffer*, so a dirty README previews what `Ctrl+S` is about to write; the tab and the buffer stay the same tab and the same buffer, `Esc` returns to the source, the `markdown preview` chip in the status bar is a click back to the source, and every key that would edit (a click and a paste included) is dropped with a line saying the preview is read-only. Its scrolling is its own, so the wheel walks the rendered page and stops at its end.
 - **Word wrap** (`Alt+Z`), sticky goal column, move lines (`Alt+↑/↓`), duplicate/delete line, `Ctrl+/` toggle comment
 - **Fuzzy file finder** (`Ctrl+O`/`F3`) over the project tree
 - **Find & replace in the project** (`Ctrl+Shift+F`, `Ctrl+Shift+R` to replace): a streamed scan with smart case and regex. `g` in the results opens two glob fields on one row — `files:` and `skip:` — comma-separated, `*.go` matching the base name and `internal/**` the path, `**` as in GLOB; the active filter is named beside the count, so an empty list says why. Replace previews each file, reviews the combined diff, and writes through the same atomic `agent.Applier` the AI uses (files with unsaved edits and non-UTF-8 files are listed as excluded, never written).
@@ -88,6 +89,9 @@ into is exactly where you cannot `apt install` a toolchain.
 ### Databases & Pictures
 
 - **SQLite browser**: a `.sqlite`/`.db` file (magic-header checked, so a text-only `.db` stays a text tab) opens a paged table browser — substring filter over every column (`/`), sorting (`o`), the CREATE statement (`s`), immediate cell editing (`Enter`, empty = NULL), row insert (`Ctrl+N`)/delete (`Ctrl+D`). Views and `WITHOUT ROWID` tables open read-only.
+- **Table viewer**: `.csv`, `.tsv`, `.jsonl`, `.ndjson` and `.parquet` open as a read-only paged grid — quoted CSV fields and CR/LF are parsed, JSONL's first records define the columns and an object with other keys keeps its raw line, and Parquet's top-level columns are read through pure-Go parquet-go. The text readers seek through a sparse byte index instead of loading the file, so a 2 GB dump opens as fast as a small one; arrows move, PgUp/PgDn page, Home/End jump, `End` counts the rows once on demand, `Esc` closes.
+- **Structured-log viewer** (palette **Log: Open File…**, **Log: Follow Journal**, **Log: Journal Snapshot**): `journalctl -o json` and JSONL files are read as a *stream*, not a table — `f` follows the tail, `/` filters by substring, `=` by `field=value`, `l` cycles the severity ceiling, `x` clears the filters, `d` shows the raw record, `o` opens another path and `r` restarts the source. Rows keep the parsed fields, so a filter matches values rather than the painted line; a journal that answers `-o short` is parsed and labelled as such, and malformed lines stay readable raw rows. The ring is the run dock's 2000 lines / 1 MiB and reports how many it dropped, so following a chatty unit cannot eat the editor.
+- **Hex viewer & byte edit**: a file that is not plausible text opens as an offset/hex/ASCII grid instead of showing mojibake or being refused. `ReadAt` loads one screenful, so opening a large blob costs one stat and one page; arrows move byte by byte, PgUp/PgDn page, Home/End jump, `e` edits the byte under the cursor (two hex digits, Enter) and `Esc` closes. A byte edit never writes directly: it becomes a binary `Change` with the exact `Orig` bytes, opens the existing agent diff review as old/new byte rows, and is applied atomically by the `Applier` — accept commits it, reject leaves the file and the grid untouched. Files over 64 MiB stay read-only.
 - **ASCII picture preview**: png/jpg/jpeg/gif/bmp render as half-block art with the terminal's colour profile (graceful ANSI/ASCII fallback), GIFs animate, tall pictures scroll (wheel included), tabs are read-only, the watcher re-decodes changes.
 
 ### Developer Tools
@@ -100,17 +104,18 @@ into is exactly where you cannot `apt install` a toolchain.
 - **Debugger** (`Ctrl+Alt+D`): DAP-based — gutter breakpoints (`F4` or left-click, bookmarks on middle-click), run/continue (`F5`), steps (`F6`/`F7`/`Shift+F7`), stop (`Shift+F5`), **`Ctrl+Alt+A` to hand the stopped frame to the AI**; a threads/stack/variables/console panel that is fully mouse-driven with expression eval. Go/Delve, C/C++ (lldb-dap, CodeLLDB or GDB 14+) and PHP/Xdebug (own DBGp client) out of the box; any other adapter (debugpy, node/js-debug) via `[debug]` config.
 - **Lua plugins**: keybindings, palette commands and events; hot-reload; built-in plugin store
 - **`dmed doctor`**: one command that reports what this machine actually has — the terminal's colour and input capabilities (truecolor, Kitty protocol, win32 input records), every language server and debug adapter on PATH with the install line for a missing one, the config files in force, and whether the configured AI endpoint answers. The AI probe dials the same endpoint the chat would.
+- **`dmed ssh user@host`**: attach to a bare server — detect its OS/arch, upload a matching static binary if it is missing or stale, and open the remote editor in this terminal. The caller's `.dmed.conf`, key bindings, theme and AI settings travel with the session in an in-memory envelope; no config or API key is written on the remote host
 - **Localization** en/ru, switchable from the palette
 - **Command palette** (`Ctrl+P`/`F2`) — everything above is reachable, searchable and documented there
 
 ### AI (second to the editor, wired to the same review gate)
 
 - **Chat** (`Alt+A`): streaming conversation with project context; **inline rewrite** (`Alt+I`) rolls a selected region through a model, **ghost suggestions** (`Alt+G`) autocomplete inside the editor. Keep typing while the answer streams — Enter queues the message (up to 8), the next turn starts by itself when this one ends, and the header shows how many are waiting; `Esc` stops the turn and drops the queue
-- **Works with zero setup**: no provider, no key, no account — a session falls back to a keyless public provider and says so (a `CLOUD` badge stays in the chat header). `free_fallback = false` keeps every request local; with a running Ollama the chat just works. The free tier answers one request at a time per IP, so its first-token budget is 120 s and a `429 "still answering the previous request"` is waited out instead of failing the turn; `response_timeout` overrides the wait, `Esc` cancels it
-- **Tools the model can call**: `READ`, `SEARCH` (regex), `LIST_DIR`, `GLOB`, `RUN`, `REPLACE`, `EDIT`, `TODO_*` (a visible plan), `ASK_USER` (the loop waits for your answer), `SWITCH_MODE`, `WEB_SEARCH` (opt-in DuckDuckGo) and `SUB_AGENT` (a delegated task whose diff waits in the same review panel). Read-only tools need no confirmation; every proposed change arrives as a diff to accept or reject
+- **Works with zero setup**: on first launch the editor asks once where AI requests may go — local (Ollama), your own provider and key, or the keyless public demo (Pollinations). Nothing is sent anywhere until you answer; the choice is kept in `[ai] consent` and `Ctrl+P → AI: Data Boundary...` changes it later (a keyless fallback session marks itself in the chat header). The demo answers one request at a time per IP, so its first-token budget is 120 s and a `429 "still answering the previous request"` is waited out instead of failing the turn; `response_timeout` overrides the wait, `Esc` cancels it
+- **Tools the model can call**: `READ`, `SEARCH` (regex), `LIST_DIR`, `GLOB`, `RUN`, `REPLACE`, `EDIT`, `TODO_*` (a visible plan), `ASK_USER` (the loop waits for your answer), `SWITCH_MODE`, `WEB_SEARCH` (opt-in DuckDuckGo) and `SUB_AGENT` (a delegated task whose diff waits in the same review panel). Read-only tools need no confirmation; every proposed change arrives as a diff to accept or reject. Before a chat proposal reaches that diff, dmed compiles it: the files are parsed and their packages type-checked by `go vet` through an overlay, so nothing is written — a compile error goes back to the model for one correction first, and the status row says so while it tries (`self_check = false` turns this off). If the last `[run]` task was a failed plain `go test`, the same overlay is used to rerun only the failed tests before the diff opens; a hand-written filter or any other command is left alone (`self_check_tests = false` turns this half off)
 - **Plan mode**: the model gets read-only tools and has to ask you before it may edit anything
 - **Background agents** (`Alt+L`): queue a refactoring task, watch progress, review the multi-file diff, cancel; **accept is committed to git, and `u` in the panel reverts it** — the undo refuses files you edited after the apply and lands as its own `agent: revert <hash>` commit
-- **Provider presets** (wizard cycles with `←`/`→`): **Ollama** (local), **OpenAI**, **DeepSeek**, **Groq**, **LM Studio**, **vLLM**, **Unsloth** or any OpenAI-compatible server; the model list is fetched live from the server as soon as the panel opens
+- **Provider presets** (wizard cycles with `←`/`→`): **Ollama** (local), **OpenAI**, **DeepSeek**, **Groq**, **Coarena**, **LM Studio**, **vLLM**, **Unsloth** or any OpenAI-compatible server; the model list is fetched live from the server as soon as the panel opens
 - **First-time setup, three ways**: `dmed setup-ai` (CLI wizard), `Ctrl+P → AI: Preferences...` (test with `t`, save with `Ctrl+S`), or environment variables (`DMED_PROVIDER`, `DMED_API_KEY`, `DMED_MODEL`, `DMED_OLLAMA_URL`):
 
 ```sh
@@ -126,6 +131,20 @@ curl -fsSL https://raw.githubusercontent.com/dedomorozoff/dmed/main/install.sh |
 ```
 
 Every release ships ready binaries for **linux amd64/arm64, macOS amd64/arm64, FreeBSD, OpenBSD, NetBSD and Windows amd64**, plus packages: `.deb` (Debian/Ubuntu), `.rpm` (Fedora), `.pkg.tar.zst` (Arch), a Termux `.deb` and a Windows `.zip` — see the [Releases page](https://github.com/dedomorozoff/dmed/releases).
+
+Package managers (sources and publishing steps in [packaging/](packaging/)):
+
+```sh
+# macOS / Linux — Homebrew (tap: dedomorozoff/homebrew-tap)
+brew install dedomorozoff/tap/dmed
+
+# Windows — Scoop (bucket: dedomorozoff/scoop-bucket)
+scoop bucket add dedomorozoff https://github.com/dedomorozoff/scoop-bucket
+scoop install dmed
+
+# Windows — Winget (manifest in packaging/winget)
+winget install --id dedomorozoff.dmed -e
+```
 
 Build from source:
 
@@ -150,14 +169,22 @@ dmed path/to/file.txt          # open file (creates if missing)
 dmed dir/                      # open folder — shows project tree
 dmed a.txt b.txt               # multiple files → tabs
 dmed src/main.go:42:7          # open at a place a log or test row named
+dmed ssh user@host [dir]       # attach a remote editor in this terminal
 dmed setup-ai                  # AI provider setup wizard, writes ~/.dmed.conf
 dmed doctor                    # terminal, LSP, DAP and AI support on this machine
 dmed --dump-keys md            # the key cheat sheet the editor shows (md|roff|actions)
 dmed --dump-tokens             # the syntax token names a [theme] rule may name
 dmed --exec "key ctrl+p; ..."  # drive the editor from a script and exit
+dmed --listen [host:port]      # keep one editor running, serve scripts over TCP
 ```
 
 Open a file (`Ctrl+O` fuzzy finder or `Ctrl+T`), edit, `Ctrl+S` to save. `Ctrl+G` for git, `Alt+T` for the terminal, `Alt+A` for AI, `Ctrl+P` for everything else.
+
+### Remote sessions
+
+`dmed ssh user@host [dir | files...]` needs `ssh` and `scp` on your PATH. It asks the host for `$HOME`, `uname -s` and `uname -m` in one call; an unsupported pair is refused with the raw answer rather than guessed at. If the matching binary is missing or its `-v` differs from yours, dmed cross-builds a CGO-free build for that OS/arch, uploads it to `~/.dmed/bin/dmed-<os>-<arch>`, and marks it executable. The editor then runs with `ssh -t` inside your current terminal — there is no second UI or local driver to learn.
+
+Your already-resolved configuration, including the API key, `[keys]`, `[theme]`, LSP, MCP and `[run]` settings, is carried in `DMED_SESSION_CONFIG` as a checksummed in-memory envelope. On the remote it is applied after `.dmed.conf` and `DMED_*` overrides, so nothing secret is written to disk there (including on a config reload during the session). A malformed envelope is ignored as a whole. Endpoints such as `localhost` are interpreted on the remote host, as they would be for any process started there; Win32 input records are disabled for the remote session.
 
 ### Scripting the editor
 
@@ -187,6 +214,34 @@ multi-key `alt+…`, an unknown name — is refused at parse time, before an
 editor starts, rather than sent as a guess. `dmed --exec-file script.txt`
 reads the same script from a file; `dmed --dump-keys actions` prints the
 command names `exec` accepts.
+
+### Driving a live editor
+
+`dmed --listen [host:port] [dir | files...]` keeps one editor running in a
+pseudo-terminal and accepts one script per TCP connection. It binds loopback
+(`127.0.0.1:0`, an ephemeral port) unless an address is given; the first line on
+stdout is `dmed: listening on <addr>`, so a caller can find the port. A
+non-loopback bind is allowed but warned about on stderr, because any script
+that can drive the editor can read what is on screen.
+
+Send a script and half-close the write side (EOF ends the request — no escaping
+for semicolons or multi-line text). The reply is one status line followed by
+the painted frame; a connection without a script is just a snapshot:
+
+```
+ok
+<screen>
+```
+
+An invalid script answers `error: …` with the frame and leaves the editor
+running for the next connection. Requests are served one at a time against the
+same editor, so the next script can be chosen from the frame just received. A
+`quit` step (or anything else that exits the editor) ends the listener too.
+A local client in one line:
+
+```sh
+printf 'type "X"\nexec "File: Save"\n' | nc 127.0.0.1 43117
+```
 
 ## Keybindings
 
@@ -339,7 +394,7 @@ format_on_save = false      # run the language server's formatter before Ctrl+S 
 skipped_dirs = .git,node_modules,vendor
 
 [ai]                        # everything below defaults sensibly; the wizard writes it
-provider = Pollinations (free, no key)   # wizard presets: Ollama (local) | OpenAI | DeepSeek | Groq | LM Studio (local) | vLLM (local) | Unsloth (local) | Custom
+provider = Pollinations (free, no key)   # wizard presets: Ollama (local) | OpenAI | DeepSeek | Groq | Coarena | LM Studio (local) | vLLM (local) | Unsloth (local) | Custom
 model =                      # empty = first model reported by the server
 ollama_url = https://text.pollinations.ai   # base URL, no /v1 or /openai suffix (it is appended automatically)
 api_key =
@@ -354,7 +409,10 @@ restrict_to_root = true      # keeps READ/EDIT/REPLACE inside the project root
 mode = act                   # act | plan — plan exposes read-only tools only
 web_search = false           # true enables WEB_SEARCH (DuckDuckGo), budgeted per session
 web_search_budget = 20
-free_fallback = true         # keyless provider when nothing is configured (a CLOUD badge marks it)
+free_fallback = true         # keyless demo when nothing is configured and consent = demo (a CLOUD badge marks it)
+consent =                    # local | own | demo — first-run boundary (asked once; DMED_AI_CONSENT overrides)
+self_check = true            # compile a proposed Go change (go vet through an overlay) before its diff is shown
+self_check_tests = true      # rerun the last failed plain go test against the same overlay, narrowed to failures
 system_prompt =
 
 [agent]                      # background agent tasks
@@ -488,7 +546,7 @@ re-tokenized to recolour it.
 Worth knowing before you file a bug:
 
 - **Keybindings are checked in a real terminal, and the harness covers the rest.** `make tui` presses chords into the built binary and reads the painted frame back, F-keys included; what a pty cannot carry — `Alt+…` and `Ctrl+Alt+…` chords, and the look of a theme — is verified by hand (Windows Terminal / mintty). dmed keeps a Windows-native binary, not a cygwin one — msys/pty follow the usual windows caveats.
-- **The default AI provider is a public keyless service (Pollinations).** Prompts and code leave the machine out of the box; prefer local by picking `Ollama (local)` in `Ctrl+P → AI: Preferences...`, and/or set `free_fallback = false`. The free tier is rate-limited (roughly one request per 15 s).
+- **The public demo (Pollinations) is a choice, not a surprise.** A fresh install asks before sending anything: pick **Local (Ollama)** to keep every request on the machine, or **My own provider and key** to configure OpenAI/DeepSeek/Groq/LM Studio/etc. The choice lives in `[ai] consent` and can be revisited with `Ctrl+P → AI: Data Boundary...`. The free tier is rate-limited (roughly one request per 15 s).
 - **`web_search` is off by default** — it is the only tool that reaches outside the workspace; enable it deliberately and watch the budget.
 - **Small local models pick tools worse as the list grows.** Trim the surface with `tools_enabled` (whitelist) or `tools_disabled` (blacklist); the names accept common aliases (`read_file`, `grep`, `run_command`, `write_file`, `edit_file`).
 - **The TUI is tested in a real pty, not every flow is.** `tests/tui` spawns the built binary in a pseudo-terminal, types, saves and asserts on frames and files (CI runs it on Linux and Windows); the parts a pty cannot express stay manual. The core (buffer, rope, applier, providers, git, debug clients) is unit-tested. The real-interpreter debug tests (`TestRealXdebugSession`, real Delve) skip when the engine is absent and generate their own scripts in `t.TempDir()`.
@@ -501,13 +559,17 @@ internal/rope/       persistent line-rope backing the buffer (O(1) undo)
 internal/editor/     Bubbletea model: keys, tabs, splits, rendering
 internal/agent/      background agents: queue, runner, atomic applier, git commit
 internal/ai/         provider interface: Ollama + OpenAI-compatible (streaming)
-internal/config/     INI parser, hot-reload, defaults, env overrides
+internal/config/     INI parser, hot-reload, defaults, env overrides, session envelope
+internal/sshcmd/     dmed ssh: remote platform detection, static binary upload, attach
 internal/lsp/        JSON-RPC 2.0 LSP client (diagnostics, def, rename, actions, format)
 internal/outline/    language-server-free outline scan (Go, Markdown)
 internal/doctor/     the `dmed doctor` report (testable probes, text output)
 internal/dap/        DAP client (framing, stdio/reverse launchers)
 internal/dbgp/       DBGp client for Xdebug (PHP): NUL-framed XML protocol
 internal/sqlitedb/   TUI-free SQLite data layer (modernc.org/sqlite, pure Go)
+internal/tableview/  TUI-free paged CSV/TSV/JSONL/Parquet reader
+internal/parquetview/ TUI-free Parquet page reader (pure-Go parquet-go)
+internal/hexview/    TUI-free ReadAt window behind the binary hex viewer
 internal/imgprev/    TUI-free ASCII terminal preview of images
 internal/plugin/     Lua plugin framework (gopher-lua)
 internal/bundled/    embedded official plugins for the plugin store
@@ -524,7 +586,7 @@ internal/terminal/   persistent built-in terminal (ConPTY/PTY + ANSI)
 internal/ptyterm/    low-level pty plumbing behind the terminal
 internal/keyseq/     binding name -> the bytes a terminal sends for it
 internal/openpath/   the file[:line[:col]] argument form, one parse
-internal/execscript/ the dmed --exec script: parser, pty driver, screenshots
+internal/execscript/ --exec/--listen scripts: parser, pty driver, screenshots
 internal/mcp/        MCP client (stdio JSON-RPC) for external tool servers
 internal/run/        project tasks: detect, stream, stop, file:line parsing
 internal/debug/      panic-capture reporting for background goroutines

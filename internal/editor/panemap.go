@@ -320,6 +320,19 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "image.bottom", chords: []string{"end", "G"}},
 		{act: "image.paste", chords: []string{"ctrl+v"}},
 	},
+	// markdown preview
+	"markdown": {
+		{act: "markdown.toggle", chords: []string{"esc"}, flags: protected},
+		{act: "markdown.prev-tab", chords: []string{"alt+left"}},
+		{act: "markdown.next-tab", chords: []string{"alt+right"}},
+		{act: "markdown.save", chords: []string{"ctrl+s"}},
+		{act: "markdown.up", chords: []string{"up", "k"}},
+		{act: "markdown.down", chords: []string{"down", "j"}},
+		{act: "markdown.page-up", chords: []string{"pgup"}},
+		{act: "markdown.page-down", chords: []string{"pgdown"}},
+		{act: "markdown.top", chords: []string{"home", "g"}},
+		{act: "markdown.bottom", chords: []string{"end", "G"}},
+	},
 	// sqlite
 	"sqlite": {
 		{act: "sqlite.close", chords: []string{"esc", "q"}, flags: protected},
@@ -339,6 +352,65 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "sqlite.table-next", chords: []string{"tab"}},
 		{act: "sqlite.table-prev", chords: []string{"shift+tab"}},
 		{act: "sqlite.schema", chords: []string{"s"}},
+	},
+	// The CSV/TSV/JSONL grid: read-only, so no edit or filter commands.
+	"table": {
+		{act: "table.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "table.up", chords: []string{"up", "k"}},
+		{act: "table.down", chords: []string{"down", "j"}},
+		{act: "table.left", chords: []string{"left", "h"}},
+		{act: "table.right", chords: []string{"right", "l"}},
+		{act: "table.page-up", chords: []string{"pgup"}},
+		{act: "table.page-down", chords: []string{"pgdown"}},
+		{act: "table.top", chords: []string{"home", "g"}},
+		{act: "table.bottom", chords: []string{"end", "G"}},
+	},
+	// Structured logs: a stream (follow, filters, a bounded ring), not a data
+	// grid. The input commands are a separate pane so a filter prompt receives
+	// typed text instead of closing the viewer.
+	"log": {
+		{act: "log.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "log.up", chords: []string{"up", "k"}},
+		{act: "log.down", chords: []string{"down", "j"}},
+		{act: "log.page-up", chords: []string{"pgup"}},
+		{act: "log.page-down", chords: []string{"pgdown"}},
+		{act: "log.top", chords: []string{"home", "g"}},
+		{act: "log.bottom", chords: []string{"end", "G"}},
+		{act: "log.follow", chords: []string{"f"}},
+		{act: "log.reload", chords: []string{"r"}},
+		{act: "log.open", chords: []string{"o"}},
+		{act: "log.query", chords: []string{"/"}},
+		{act: "log.field", chords: []string{"="}},
+		{act: "log.level", chords: []string{"l"}},
+		{act: "log.clear", chords: []string{"x"}},
+		{act: "log.detail", chords: []string{"d"}},
+	},
+	"log-input": {
+		{act: "log-input.run", chords: []string{"enter"}},
+		{act: "log-input.cancel", chords: []string{"esc", "ctrl+c"}, flags: protected},
+		{act: "log-input.erase", chords: []string{"backspace"}, flags: protected},
+	},
+	// The hex viewer: window into a binary file. e edits the byte under the
+	// cursor; the edit itself goes through the agent diff review.
+	"hex": {
+		{act: "hex.close", chords: []string{"esc", "q"}, flags: protected},
+		{act: "hex.up", chords: []string{"up", "k"}},
+		{act: "hex.down", chords: []string{"down", "j"}},
+		{act: "hex.left", chords: []string{"left", "h"}},
+		{act: "hex.right", chords: []string{"right", "l"}},
+		{act: "hex.page-up", chords: []string{"pgup"}},
+		{act: "hex.page-down", chords: []string{"pgdown"}},
+		{act: "hex.top", chords: []string{"home", "g"}},
+		{act: "hex.bottom", chords: []string{"end", "G"}},
+		{act: "hex.edit", chords: []string{"e"}},
+	},
+	// The hex byte editor: two hex digits fill the byte under the cursor.
+	// It is its own pane (like sqlite-edit) so Esc cancels the edit rather
+	// than closing the grid, and typing a digit is not a command.
+	"hex-edit": {
+		{act: "hex-edit.commit", chords: []string{"enter"}},
+		{act: "hex-edit.cancel", chords: []string{"x", "esc", "ctrl+c"}, flags: protected},
+		{act: "hex-edit.erase", chords: []string{"backspace"}, flags: protected},
 	},
 	// park-ask
 	// park-mode
@@ -547,6 +619,17 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "problems-input.cancel", chords: []string{"esc"}, flags: protected},
 		{act: "problems-input.apply", chords: []string{"enter"}},
 		{act: "problems-input.erase", chords: []string{"backspace"}},
+	},
+	// First-run AI consent: the mandatory question about where AI traffic may
+	// go. Escape is not declared: the question must be answered (Ctrl+C still
+	// quits through the global bindings).
+	"ai-consent": {
+		{act: "ai-consent.prev", chords: []string{"up", "k", "shift+tab"}},
+		{act: "ai-consent.next", chords: []string{"down", "j", "tab"}},
+		{act: "ai-consent.pick-local", chords: []string{"1"}},
+		{act: "ai-consent.pick-own", chords: []string{"2"}},
+		{act: "ai-consent.pick-demo", chords: []string{"3"}},
+		{act: "ai-consent.confirm", chords: []string{"enter"}},
 	},
 	// dap
 	"dap": {

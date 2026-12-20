@@ -195,11 +195,11 @@ Acceptance for the whole milestone: `make build && make vet && make test`,
 |---|---|---|
 | 1 | `internal/run`: detect, parse, runner | **done** — unit tests green, no TUI imports |
 | 2 | `[run]` in config | **done** — load/merge tests, `Settings` untouched |
-| 3 | dock + picker + chords | editor tests, pty runs a task |
-| 4 | locations in dock and terminal | pty jumps to a reported line |
-| 5 | Problems panel | aggregation tests, pty |
-| 6 | workspace symbols | fake client test, capability refusal |
-| 7 | docs | README/man/AGENTS/ROADMAP |
+| 3 | dock + picker + chords | **done** — editor tests, pty runs a task |
+| 4 | locations in dock and terminal | **done** — pty jumps to a reported line |
+| 5 | Problems panel | **done** — aggregation tests, pty |
+| 6 | workspace symbols | **done** — fake client test, capability refusal |
+| 7 | docs | **done** — README/man/AGENTS/ROADMAP |
 
 ## Out of scope
 

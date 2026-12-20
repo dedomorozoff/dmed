@@ -103,6 +103,7 @@ func Start(t *testing.T, o Options) *Session {
 		"TERM=xterm-256color",
 		"COLORTERM=truecolor",
 		"DMED_LANG=en",
+		"DMED_AI_CONSENT=demo",
 		"HOME=" + dir,
 		"USERPROFILE=" + dir,
 	}

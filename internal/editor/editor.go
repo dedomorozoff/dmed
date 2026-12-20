@@ -22,7 +22,9 @@ import (
 	"dmed/internal/dap"
 	"dmed/internal/debug"
 	"dmed/internal/events"
+	"dmed/internal/hexview"
 	"dmed/internal/i18n"
+	"dmed/internal/logview"
 	"dmed/internal/lsp"
 	"dmed/internal/mcp"
 	"dmed/internal/openpath"
@@ -32,9 +34,11 @@ import (
 	"dmed/internal/session"
 	"dmed/internal/sqlitedb"
 	"dmed/internal/syntax"
+	"dmed/internal/tableview"
 	"dmed/internal/todo"
 	"dmed/internal/update"
 	"dmed/internal/vcs"
+	"dmed/internal/verify"
 	"dmed/internal/watcher"
 	"dmed/internal/websearch"
 )
@@ -69,13 +73,16 @@ type tab struct {
 	wrapSegs      []wrapSeg
 	wrapW         int
 	wrapTabW      int
-	wrapText      string
+	wrapChanges   uint64
+	wrapBuf       *buffer.Buffer
 	foldCached    []foldRange // indentation fold blocks, cached like wrapSegs
 	foldParents   map[int]int // block start -> enclosing block start (-1 at top level)
-	foldText      string
+	foldChanges   uint64      // buffer change counter the cache was built from
 	foldTabW      int
-	folds         map[int]bool // folded block start lines; nil = nothing folded
-	img           *imageView   // a picture tab: decoded frames, nil = plain text
+	foldBuf       *buffer.Buffer // buffer the cache was built from
+	folds         map[int]bool   // folded block start lines; nil = nothing folded
+	img           *imageView     // a picture tab: decoded frames, nil = plain text
+	md            *mdView        // a Markdown tab rendered instead of shown: nil = source
 	delimMatch    buffer.DelimiterMatch
 	hasDelimMatch bool
 	// modSeen is the buffer change counter the buffer:modified publication
@@ -182,14 +189,15 @@ func (t *tab) getSyntaxLines() []syntax.HighlightedLine {
 // tabWrap returns the wrap segments for the tab at the given content width:
 // one segment per screen row. In non-wrap mode this is one full-line segment
 // per buffer line; callers only enable segmentation when the pane wraps.
-// Results are cached and invalidated automatically when the text, content
-// width, or tab width changes.
+// Results are cached by the buffer's change counter, the buffer pointer and
+// the widths — not the buffer text, which would copy the whole file on every
+// check.
 func (t *tab) tabWrap(contentW, tabW int) []wrapSeg {
-	text := t.buf.Text()
-	if t.wrapSegs != nil && t.wrapW == contentW && t.wrapTabW == tabW && t.wrapText == text {
+	changes := t.buf.Changes()
+	if t.wrapSegs != nil && t.wrapBuf == t.buf && t.wrapChanges == changes && t.wrapW == contentW && t.wrapTabW == tabW {
 		return t.wrapSegs
 	}
-	var segs []wrapSeg
+	segs := make([]wrapSeg, 0, t.buf.LineCount())
 	for ln := 0; ln < t.buf.LineCount(); ln++ {
 		line := t.buf.LineAt(ln)
 		var exp []rune
@@ -207,7 +215,8 @@ func (t *tab) tabWrap(contentW, tabW int) []wrapSeg {
 	t.wrapSegs = segs
 	t.wrapW = contentW
 	t.wrapTabW = tabW
-	t.wrapText = text
+	t.wrapChanges = changes
+	t.wrapBuf = t.buf
 	return segs
 }
 
@@ -406,6 +415,9 @@ type Model struct {
 
 	helpOpen   bool
 	helpScroll int // help panel scroll offset (the list overflows small screens)
+
+	aiConsentOpen bool // first-run AI consent question (see ai_consent.go)
+	aiConsentSel  int
 
 	aiCfgOpen  bool
 	aiCfgField int
@@ -631,6 +643,59 @@ type Model struct {
 	sqlSchemaOffY int
 	sqlSchemaText string
 
+	// Table browser (CSV/TSV/JSONL): a full-screen read-only grid over a
+	// paged file, opened from the file's extension. The reader keeps a sparse
+	// byte index instead of loading the file, so only one page is in memory.
+	tblOpen   bool
+	tblPath   string
+	tblReader *tableview.Reader
+	tblCols   []string
+	tblRows   []tableview.Row
+	tblOff    int // first data row of the loaded page
+	tblOffY   int // first loaded row visible in the viewport
+	tblRow    int // cursor row within the page
+	tblCol    int // cursor column
+	tblOffX   int // horizontal scroll in characters
+	tblTotal  int // -1 until the file has been counted
+	tblErr    string
+
+	// Structured-log viewer: journalctl -o json or a JSONL file read as a
+	// stream. The ring is bounded and filters look at parsed fields, so the
+	// panel never becomes a second way to read a table as columns.
+	logOpen   bool
+	logKind   logSourceKind
+	logPath   string
+	logFollow bool
+	logSess   *logview.Session
+	logGen    int
+	logSnap   logview.Snapshot
+	logRows   []logview.Record
+	logSel    int
+	logOff    int
+	logTail   bool
+	logDetail bool
+	logFilter logview.Filter
+	logInput  logInputKind
+	logBuf    []rune
+	logErr    string
+
+	// Hex viewer: a window into a binary file, read with ReadAt so opening a
+	// blob costs one stat and one page, not a whole-file load. `e` edits the
+	// cursor byte through the agent diff review, never by writing here.
+	hexOpen   bool
+	hexPath   string
+	hexReader *hexview.Reader
+	hexRows   [][]byte
+	hexOff    int64 // byte offset of the first visible row
+	hexRow    int   // cursor row in the loaded window
+	hexCol    int   // cursor byte within the row
+	hexPerRow int
+	hexErr    string
+	// The hex byte editor: two hex digits type the new value of the byte
+	// under the cursor, and Enter sends it through the agent diff review.
+	hexEditMode   bool
+	hexEditDigits string
+
 	// Bottom terminal panel (real PTY + ANSI screen state)
 	termOpen     bool
 	termRows     []terminalRow
@@ -808,6 +873,17 @@ type Model struct {
 	chatPendingChanges   []agent.Change
 	chatEditTracks       []chatEditTrack
 
+	// Self-check before review: a proposal is compiled through the Go
+	// toolchain's overlay (never on disk), and a compile error earns the model
+	// one correction round instead of reaching the human. chatSelfChecks is
+	// how many corrections this turn has already used; chatVerifyBusy owns the
+	// chat while the check runs, and verifyProposal is the test seam.
+	chatSelfChecks   int
+	chatVerifyBusy   bool
+	chatVerifyCancel context.CancelFunc
+	verifyProposal   func(ctx context.Context, root string, changes []verify.Change) verify.Report
+	verifyTests      func(ctx context.Context, root, command string, changes []verify.Change, failed []string) verify.Report
+
 	// Token accounting for the session: chatTurnUsage adds up the reports of
 	// the turn in progress (tool rounds included), chatSessionUsage is the
 	// running total the header and the cards read.
@@ -977,9 +1053,11 @@ type Model struct {
 	agentReviewOffX   int
 
 	// Mouse state
-	mouseDown  bool
-	hoverIcon  statusAction // status-bar icon under the cursor (actNone if none)
-	hoverSplit statusAction // top-right split icon under the cursor
+	mouseDown     bool
+	hoverIcon     statusAction // status-bar icon under the cursor (actNone if none)
+	hoverSplit    statusAction // top-right split icon under the cursor
+	hoverTab      int          // tab index under the cursor, -1 if none
+	hoverTabClose bool         // cursor is over the hovered tab's close button
 
 	// Panel text selection: drag with the mouse over the chat transcript or
 	// (with Shift held) over the terminal output; on release the selected
@@ -1055,6 +1133,7 @@ func New(paths ...string) Model {
 		chatThreadPos:         -1,
 		chatPromptIdx:         -1,
 		runSel:                -1,
+		hoverTab:              -1,
 		todo:                  todo.New(),
 		asks:                  ask.NewQueue(),
 		updateCh:              make(chan tea.Msg, 8),
@@ -1698,6 +1777,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case runUpdateMsg:
 		return m, m.handleRunUpdate(msg)
+	case logUpdateMsg:
+		return m, m.handleLogUpdate(msg)
 	case wsDebounceMsg:
 		return m, m.handleWsDebounce(msg)
 	case wsResultMsg:
@@ -1708,6 +1789,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case projReplMsg:
 		m.handleProjReplMessage(msg)
 		return m, waitForProjRepl(m.projReplCh)
+	case chatVerifyMsg:
+		return m, m.applyChatVerify(msg)
 	case ChatOutputMsg:
 		if msg.Gen != m.chatGen {
 			return m, nil // stale event from a cancelled/cleared conversation
@@ -1736,10 +1819,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if len(msg.Tools) > 0 {
 				// The model invoked tools; execute them, review any edits, and
-				// continue the conversation.
+				// continue the conversation. The status is set before the call,
+				// so a self-check it starts can say what it is doing.
+				m.msg = "tool: " + msg.Tools[0].Name
 				cmd := m.handleChatToolsDone(m.chatReply, msg.Tools)
 				m.chatReply = ""
-				m.msg = "tool: " + msg.Tools[0].Name
 				m.rebuildChatRows()
 				return m, cmd
 			}
@@ -1859,6 +1943,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// A paste arrives as one message carrying the whole text, so a
 				// check written for key presses alone would miss it entirely.
 				m.msg = m.t("msg.image_readonly")
+			} else if t := m.cur(); t != nil && t.md != nil {
+				// Same door for the preview: a paste is text and the preview
+				// shows no text field, so it lands in the buffer the reader
+				// cannot see.
+				m.msg = m.t("msg.md_preview_readonly")
 			} else if m.termOpen && m.termSession != nil {
 				_, _ = m.termSession.Write([]byte(strings.ReplaceAll(text, "\r\n", "\r")))
 			} else {
@@ -2393,6 +2482,7 @@ func (m *Model) dragColumnTo(ln, rawCol int) {
 // hovered cell can highlight and a callout can be drawn. Called for motion
 // events with no button pressed (requires MouseModeAllMotion).
 func (m *Model) updateStatusHover(msg tea.MouseMotionMsg) {
+	m.updateTabHover(msg)
 	m.updateSplitHover(msg)
 	m.updateChatHover(msg)
 	if m.statusIconsVisible() && msg.Y == m.statusBarRow() {

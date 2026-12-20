@@ -16,6 +16,9 @@
 .Nm
 .Ic doctor
 .Nm
+.Ic ssh Ar user@host
+.Op Ar file ...
+.Nm
 .Ic --dump-keys Ar format
 .Nm
 .Ic --dump-tokens
@@ -24,6 +27,10 @@
 .Op Ar file ...
 .Nm
 .Ic --exec-file Ar path
+.Op Ar file ...
+.Nm
+.Ic --listen
+.Op Ar host:port
 .Op Ar file ...
 .Sh DESCRIPTION
 .Nm
@@ -49,6 +56,33 @@ If no arguments are given,
 .Nm
 opens an empty buffer.
 .Pp
+A
+.Pa .csv ,
+.Pa .tsv ,
+.Pa .jsonl ,
+.Pa .ndjson
+or
+.Pa .parquet
+file opens as a read-only, paged table grid instead of a text buffer.
+Quoted fields are parsed; for JSONL the first records define the columns and
+a later object with other keys keeps its raw line.
+The file is never loaded whole: a sparse byte index lets the viewer seek to a
+page, so a large dump opens as fast as a small one.
+Parquet files are read through pure-Go parquet-go, without CGO.
+The arrow keys move between cells, PgUp/PgDn change page, Home jumps to the
+first row, End counts the rows once and jumps to the last, and Esc closes the
+grid.
+.Pp
+A file that is not plausible text opens as a read-only hexadecimal grid:
+an offset column, the bytes, and an ASCII gutter.
+The bytes are read with one page at a time, so opening a large blob does not
+load it into memory.
+The arrow keys move byte by byte (wrapping between rows), PgUp/PgDn change
+page, Home jumps to the start, End puts the last byte at the bottom of the
+window, and Esc closes the grid.
+The viewer is read-only: editing a byte, when it lands, still has to become a
+reviewed change.
+.Pp
 With the
 .Ic setup-ai
 subcommand,
@@ -69,6 +103,38 @@ The report is plain text so it can be pasted into a bug report, and the exit
 status stays zero when something is missing — a machine without
 .Sy gopls
 is normal.
+.Pp
+With the
+.Ic ssh
+subcommand,
+.Nm
+asks the remote host for its home directory and
+.Ic uname
+pair in one call, uploads a CGO-free static binary matching that platform when
+the remote copy is missing or reports a different version, and attaches the
+remote editor to the caller's terminal with
+.Ic ssh -t .
+The binary is placed in
+.Pa ~/.dmed/bin/dmed-<os>-<arch> ;
+that directory is the only thing written on the remote host.
+.Pp
+The caller's resolved configuration, including AI keys and open-ended
+.Sy [keys] ,
+.Sy [theme] ,
+.Sy [lsp] ,
+.Sy [mcp.*]
+and
+.Sy [run]
+sections, travels in an in-memory
+.Ev DMED_SESSION_CONFIG
+envelope and wins over remote files and environment overrides after every
+.Nm
+config load. No API key or
+.Pa .dmed.conf
+is written remotely. A malformed or tampered envelope is ignored as a whole,
+and endpoints like
+.Sy localhost
+are interpreted on the remote host.
 .Sh OPTIONS
 .Bl -tag -width Ds
 .It Fl h , -help
@@ -105,6 +171,15 @@ script drives the editor the shell would have opened.
 Read the script from
 .Ar path .
 The same grammar, for a script too long to quote in a shell.
+.It Fl -listen Op Ar host:port
+Keep one editor running in a pseudo-terminal and serve one script per TCP
+connection until the editor exits.
+The default address is
+.Sy 127.0.0.1:0 ,
+an ephemeral loopback port; the assigned address is printed as the first line
+of standard output.
+A non-loopback address is warned about on standard error, since a script can
+read the screen as well as drive it.
 .El
 .Sh SCRIPTED DRIVING
 .Nm
@@ -153,6 +228,23 @@ A buffer with unsaved changes is closed, not saved.
 A step that cannot be performed stops the script and prints the frame it was
 reading: the following steps were written against a screen that does not exist,
 and a half-run script that reports success is worse than one that refuses.
+.Ss Live sessions
+.Ic --listen
+uses the same steps against one editor that stays alive between connections.
+A client sends a script and half-closes its write side; EOF ends the request,
+so semicolons and newlines in the script need no escaping.
+The reply is one status line followed by the visible frame:
+.Sy ok
+or
+.Sy error: ... ,
+and an empty script answers
+.Sy ok
+with a snapshot of the current screen.
+One request is served at a time, so a caller can choose the next script from
+the frame just received; a bad script is answered and the editor survives it.
+A
+.Sy quit
+step, or anything else that exits the editor, ends the listener.
 .Sh KEYBINDINGS
 These chords are the defaults.
 Each one is an action with a name, so
@@ -225,6 +317,31 @@ Delete line / duplicate line
 Toggle comment
 .It Sy Alt+Z
 Toggle word wrap
+.It Sy Ctrl+Alt+M
+Render the file as Markdown instead of showing its source: headings, lists,
+fenced code, quotes, tables and links (palette:
+.Dq View: Markdown Preview ) .
+The preview is the same tab over the same buffer, so a dirty file previews what
+the next save writes;
+.Sy Esc
+returns to the source, the wheel and
+.Sy j
+/
+.Sy k
+/
+.Sy g
+/
+.Sy G
+scroll the rendered page, and every key that would edit is dropped with a note
+that the preview is read-only. Only a
+.Sy .md
+/
+.Sy .markdown
+/
+.Sy .mdown
+/
+.Sy .mkd
+tab opens one.
 .It Sy Alt+B
 Toggle inline git blame (who changed each line and when)
 .It Sy Alt+Up / Alt+Down
@@ -497,7 +614,7 @@ Comma-separated directories to skip in tree/finder
 (default: .git,node_modules).
 .El
 .Ss [ai]
-.Bl -tag -width "ollama_url"
+.Bl -tag -width "self_check_tests"
 .It Sy provider Ns = Ns Ar type
 AI backend (default: ollama). Wizard presets: Ollama (local), OpenAI,
 DeepSeek, Groq, LM Studio (local), vLLM (local), Unsloth (local), Custom; the legacy values
@@ -520,6 +637,20 @@ Context window in tokens for Ollama (num_ctx); 0 uses the default.
 Maximum output tokens; 0 uses the provider default.
 .It Sy tool_rounds Ns = Ns Ar N
 Cap on the chat tool-calling loop depth; 0 uses the built-in cap (6).
+.It Sy self_check Ns = Ns Ar bool
+Compile a proposed Go change with
+.Sy go vet
+through an overlay before its diff is shown (default: true).
+.It Sy self_check_tests Ns = Ns Ar bool
+If the last failed
+.Sy [run]
+task was a plain
+.Sy go test ,
+rerun only the failed tests against the same overlay (default: true).
+A hand-written
+.Sy -run
+filter or any other command is left alone, and a note
+(no go, no module, timeout) does not earn a rerun.
 .It Sy allow_run Ns = Ns Ar value
 Whether the model may run shell commands (RUN tool): always, never or ask
 (default: always).
@@ -726,6 +857,18 @@ Override the maximum output tokens.
 Override the chat tool-calling loop cap.
 .It Ev DMED_ALLOW_RUN
 Override RUN-tool policy: always, never or ask.
+.It Ev DMED_AI_CONSENT
+First-run AI data boundary: local, own or demo (skips the startup question).
+.It Ev DMED_SESSION_CONFIG
+Checksummed, base64-encoded session configuration carried by
+.Ic dmed ssh .
+Applied in memory after files and other environment variables; never written to
+disk by the remote editor.
+.It Ev DMED_REMOTE_SESSION
+Marks an editor launched by
+.Ic dmed ssh .
+While set, the editor does not ask its terminal for Win32 input records, since
+those records would be delivered to a process that did not request them.
 .It Ev DMED_DEBUG_KEYS
 When set, recognized keys are echoed into the status bar (debugging aid).
 .El
@@ -751,6 +894,10 @@ Configure AI interactively:
 Report what this machine supports:
 .Pp
 .Dl $ dmed doctor
+.Pp
+Attach to a bare server:
+.Pp
+.Dl $ dmed ssh user@host src
 .Pp
 With AI configured for OpenAI:
 .Bd -literal -offset indent

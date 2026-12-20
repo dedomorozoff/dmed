@@ -225,7 +225,15 @@ func chatEditHarness(t *testing.T, dir string) Model {
 	m.root = dir
 	m.tabs = []tab{{buf: buffer.New()}}
 	m.initPanes()
+	// These scenarios exercise the edit loop after the first-run question has
+	// been answered with the public demo boundary (the default fixture config
+	// is untouched, which counts as unanswered and blocks requests).
+	m.cfg.AI.Consent = config.ConsentDemo
 	m.ai = &fakeProvider{}
+	// These tests are about review and apply; the pre-review compile check has
+	// its own file (chat_verify_test.go) and would otherwise turn every edit
+	// into an asynchronous step this harness never pumps.
+	m.cfg.AI.SelfCheck = false
 	return m
 }
 

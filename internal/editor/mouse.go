@@ -18,6 +18,9 @@ import (
 func (m Model) tabAtX(x int) int {
 	pos := 0
 	for i := range m.tabs {
+		if m.tabHidden(i) {
+			continue
+		}
 		w := lipgloss.Width(m.tabLabel(i))
 		if x >= pos && x < pos+w {
 			return i
@@ -25,6 +28,34 @@ func (m Model) tabAtX(x int) int {
 		pos += w
 	}
 	return -1
+}
+
+// tabCloseAtX returns the tab whose close button contains column x, or -1.
+// The button is the last 3 cells of the label (" × " / "   ").
+func (m Model) tabCloseAtX(x int) int {
+	pos := 0
+	for i := range m.tabs {
+		if m.tabHidden(i) {
+			continue
+		}
+		w := lipgloss.Width(m.tabLabel(i))
+		if x >= pos+w-3 && x < pos+w {
+			return i
+		}
+		pos += w
+	}
+	return -1
+}
+
+func (m *Model) updateTabHover(msg tea.MouseMotionMsg) {
+	if msg.Y == 0 {
+		idx := m.tabAtX(msg.X)
+		m.hoverTab = idx
+		m.hoverTabClose = idx >= 0 && m.tabCloseAtX(msg.X) == idx
+		return
+	}
+	m.hoverTab = -1
+	m.hoverTabClose = false
 }
 
 // Bottom panels are stacked above the fixed final status row, in the same
@@ -111,6 +142,11 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 			if msg.Button == tea.MouseMiddle {
 				return m.closeTabAt(idx)
 			}
+			if msg.Button != tea.MouseRight && m.tabCloseAtX(x) == idx {
+				m.hoverTab = -1
+				m.hoverTabClose = false
+				return m.closeTabAt(idx)
+			}
 			m.setActiveTab(idx)
 		}
 		return nil
@@ -122,6 +158,11 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 		if left {
 			if a := m.statusIconAt(x); a != actNone {
 				return m.activateStatusIcon(a)
+			}
+			// The "markdown preview" chip is the button back to the source.
+			if x0, x1, ok := m.mdPreviewButtonBox(); ok && x >= x0 && x < x1 {
+				m.toggleMarkdownPreview()
+				return nil
 			}
 		}
 		return nil
@@ -233,7 +274,7 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 
 	// Full-screen modes replace the buffer; their content is scrolled with
 	// the wheel. A click places the cursor only in the buffer.
-	if m.diffViewOpen || m.sqlOpen || m.aiReviewMode || m.agentReviewMode || m.chatReviewMode || m.projReplReview || m.conflictOpen || m.aiCfgOpen || m.helpOpen {
+	if m.diffViewOpen || m.sqlOpen || m.tblOpen || m.hexOpen || m.aiReviewMode || m.agentReviewMode || m.chatReviewMode || m.projReplReview || m.conflictOpen || m.aiConsentOpen || m.aiCfgOpen || m.helpOpen {
 		return nil
 	}
 
@@ -543,6 +584,16 @@ func (m *Model) clickBuffer(x, y int, btn tea.MouseButton, mod tea.KeyMod) tea.C
 		}
 	}
 
+	// A Markdown preview is not a page to put a caret in: the rows on screen are
+	// rendered, so a click cannot map to a source position, and the gutter, the
+	// fold chevrons and the drag-selection it would engage all belong to rows
+	// nobody drew. The click is swallowed here, after the pane is chosen (a
+	// split still focuses the half that was clicked), and before all of them.
+	if t.md != nil {
+		m.lastClickValid = false
+		return nil
+	}
+
 	// A click in the gutter toggles markers without moving the cursor. One
 	// shared column: left click flips a breakpoint, middle click (the wheel
 	// button) flips a bookmark. The fold chevron (the last cell) flips the
@@ -825,6 +876,12 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 		// The wheel moves the rows one by one, like in the buffer.
 		m.sqliteMove(dir, 0)
 		return nil
+	case m.tblOpen:
+		m.tableMove(dir, 0)
+		return nil
+	case m.hexOpen:
+		m.hexMove(dir, 0)
+		return nil
 	case m.aiReviewMode:
 		m.aiReviewOffY += dir
 		if m.aiReviewOffY < 0 {
@@ -855,7 +912,7 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 	case m.helpOpen:
 		m.scrollHelp(dir)
 		return nil
-	case m.aiCfgOpen:
+	case m.aiConsentOpen, m.aiCfgOpen:
 		return nil
 	}
 
@@ -872,6 +929,14 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 	// Left rail lists.
 	if x < m.leftRailWidth() {
 		return m.wheelLeftRail(dir)
+	}
+
+	// A Markdown preview scrolls its rendered rows, not the buffer's display
+	// rows: a wrapped paragraph is one source line and several pane rows, so the
+	// pane's own offset would stop short of the end of the page.
+	if t := m.cur(); t != nil && t.md != nil {
+		m.scrollMarkdown(dir)
+		return nil
 	}
 
 	// A picture tab: the wheel scrolls the art with the pane's own offset.
