@@ -1,6 +1,6 @@
 # Maintainer: dedomorozoff <dedomorozoff@gmail.com>
 pkgname=dmed
-pkgver=0.10.2
+pkgver=0.12.0
 pkgrel=1
 pkgdesc="Terminal-native code editor with AI agents and diff-review apply"
 arch=('x86_64' 'aarch64')
@@ -9,7 +9,7 @@ license=('BSD-3-Clause')
 depends=('glibc')
 makedepends=('go')
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz")
-sha256sums=('08422c1c8be673ae4bdbea5cadd452df534c3db51b114f3ca18b7607b9082c13')
+sha256sums=('25b99400ce441d7f3d49a58d9e11bdfa35d50f410ed635a37094b63e9eab68cb')
 
 prepare() {
   cd "${pkgname}-${pkgver}"

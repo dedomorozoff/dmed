@@ -1,6 +1,6 @@
 # Maintainer: dedomorozoff <dedomorozoff@gmail.com>
 pkgname=dmed-bin
-pkgver=0.10.2
+pkgver=0.12.0
 pkgrel=1
 pkgdesc="Terminal-native code editor with AI agents (prebuilt binary)"
 arch=('x86_64' 'aarch64')
@@ -14,8 +14,12 @@ source_x86_64=("${pkgname}-${pkgver}-x86_64::${url}/releases/download/v${pkgver}
 source_aarch64=("${pkgname}-${pkgver}-aarch64::${url}/releases/download/v${pkgver}/dmed-linux-arm64"
                 "LICENSE-${pkgver}::${url}/raw/v${pkgver}/LICENSE"
                 "dmed.1-${pkgver}::${url}/raw/v${pkgver}/docs/dmed.1")
-sha256sums_x86_64=('SKIP' 'SKIP' 'SKIP')
-sha256sums_aarch64=('SKIP' 'SKIP' 'SKIP')
+sha256sums_x86_64=('5ab9088909dcb98e8c3a0eb83a06b38ba100e559ee5598f0aa44ecb9251fa95e'
+                  'eadec10c5846047817bf316bf3d2da734586df26eb526b74deea2ecb9cf57a1c'
+                  '1aa59584e41527ad734aa929f781716cceaa6bc79da1b7d6d798585120f31dec')
+sha256sums_aarch64=('64050d782a554a2e2956db0202a8abb9984c66793da18015299bb5daca731bbf'
+                   'eadec10c5846047817bf316bf3d2da734586df26eb526b74deea2ecb9cf57a1c'
+                   '1aa59584e41527ad734aa929f781716cceaa6bc79da1b7d6d798585120f31dec')
 
 package() {
   local _bin
