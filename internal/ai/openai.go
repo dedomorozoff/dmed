@@ -16,14 +16,17 @@ import (
 	"time"
 )
 
-// openAIProvider talks to an OpenAI-compatible API (POST <apiPath>/chat/completions,
-// SSE). Compatible with: OpenAI, DeepSeek, Groq, Together, vLLM, LM Studio,
+// openAIProvider talks to an OpenAI-compatible API (POST <chatPath>, SSE).
+// Compatible with: OpenAI, DeepSeek, Groq, Together, vLLM, LM Studio,
 // Unsloth, Pollinations, etc. apiPath exists because "OpenAI-compatible" does
-// not always mean "/v1": Pollinations serves the same JSON under /openai.
+// not always mean "/v1": Pollinations serves the same JSON under /openai, and
+// there /openai is the chat endpoint itself, so chatPath is kept separate from
+// the prefix other servers compose a path from.
 type openAIProvider struct {
 	url        string
 	host       string // for the per-host request gate
 	apiPath    string // e.g. "/v1" or "/openai"
+	chatPath   string // e.g. "/v1/chat/completions" or "/openai"
 	modelsPath string // e.g. "/v1/models" or "/models"
 	model      string
 	apiKey     string
@@ -140,8 +143,8 @@ func (p *openAIProvider) Models(ctx context.Context) ([]string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("openai %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, providerError(resp.Status, body)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxModelList))
 	if err != nil {
@@ -205,7 +208,7 @@ func (p *openAIProvider) postStream(ctx context.Context, payload []byte) (*http.
 			case <-time.After(wait):
 			}
 		}
-		r, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url+p.apiPath+"/chat/completions", bytes.NewReader(payload))
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url+p.chatPath, bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
 		}
@@ -231,6 +234,9 @@ func (p *openAIProvider) postStream(ctx context.Context, payload []byte) (*http.
 			}
 			continue
 		}
+		// Anything else — a 402 free-limit notice, a 400 — is the server's
+		// answer, not a queue to wait out: a daily quota cannot be retried
+		// into working, so the caller gets the response and reports it.
 		return resp, nil
 	}
 	return nil, lastErr
@@ -248,6 +254,44 @@ func (p *openAIProvider) busyError(resp *http.Response) error {
 // busy reports whether the last failure was the server saying "one at a time".
 func busy(err error) bool {
 	return strings.Contains(err.Error(), "still answering the previous request")
+}
+
+// providerError renders a non-200 answer for the transcript. OpenAI-shaped
+// servers (Pollinations among them) put the human sentence in error.message;
+// when the body carries none, the bounded raw body is kept as it was. Dumping
+// the whole JSON envelope into the chat — the old shape — made a quota notice
+// with a retry hint unreadable.
+func providerError(status string, body []byte) error {
+	msg := providerErrorMessage(body)
+	if msg == "" {
+		msg = strings.TrimSpace(string(body))
+	}
+	if msg == "" {
+		return fmt.Errorf("openai %s", status)
+	}
+	return fmt.Errorf("openai %s: %s", status, msg)
+}
+
+// providerErrorMessage extracts error.message from the two shapes compatible
+// servers use: {"error":{"message":"..."}} and {"error":"..."}.
+func providerErrorMessage(body []byte) string {
+	var envelope struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(body, &envelope) != nil || len(envelope.Error) == 0 {
+		return ""
+	}
+	var obj struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(envelope.Error, &obj) == nil {
+		return strings.TrimSpace(obj.Message)
+	}
+	var s string
+	if json.Unmarshal(envelope.Error, &s) == nil {
+		return strings.TrimSpace(s)
+	}
+	return ""
 }
 
 // retryAfter reads the standard Retry-After hint (whole seconds), 0 when the
@@ -309,8 +353,8 @@ func (p *openAIProvider) ChatStream(ctx context.Context, req Request, h Handler)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("openai %s: %s", resp.Status, strings.TrimSpace(string(b)))
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return providerError(resp.Status, b)
 	}
 
 	// Tool calls stream incrementally: each chunk carries a partial index,

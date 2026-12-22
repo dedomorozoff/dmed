@@ -491,6 +491,109 @@ func TestOpenAICustomAPIPath(t *testing.T) {
 	}
 }
 
+// TestPollinationsChatEndpoint pins the Classic text API shape: chat
+// completions live at POST /openai itself (the docs also name
+// /v1/chat/completions), not at /openai/chat/completions — under /openai the
+// worker treats the path tail as a prompt route. Other servers keep the
+// composed /chat/completions suffix, and a Pollinations /v1 prefix still
+// composes the standard path.
+func TestPollinationsChatEndpoint(t *testing.T) {
+	cases := []struct {
+		name, url, api, want string
+	}{
+		{"pollinations preset", "https://text.pollinations.ai", "/openai", "/openai"},
+		{"bare domain", "https://pollinations.ai", "/openai", "/openai"},
+		{"pollinations with port", "https://text.pollinations.ai:8443", "/openai", "/openai"},
+		{"pollinations v1", "https://text.pollinations.ai", "/v1", "/v1/chat/completions"},
+		{"other host openai prefix", "https://api.deepseek.com", "/openai", "/openai/chat/completions"},
+		{"other host default", "https://api.openai.com", "", "/v1/chat/completions"},
+	}
+	for _, c := range cases {
+		p := NewProvider(Config{Type: OpenAIProvider, URL: c.url, APIPath: c.api})
+		op, ok := p.(*openAIProvider)
+		if !ok {
+			t.Fatalf("%s: provider type = %T", c.name, p)
+		}
+		if op.chatPath != c.want {
+			t.Errorf("%s: chatPath = %q, want %q", c.name, op.chatPath, c.want)
+		}
+	}
+}
+
+// TestOpenAIReportsProviderMessage pins the error text the transcript shows:
+// the human sentence from a JSON error envelope, not the whole envelope. A
+// Pollinations quota notice or "Invalid model" body is a JSON object; pasting
+// it raw into the chat hid the retry hint inside escaping.
+func TestOpenAIReportsProviderMessage(t *testing.T) {
+	cases := map[string]struct {
+		status int
+		body   string
+		want   string
+	}{
+		"pollinations free limit": {
+			status: http.StatusPaymentRequired,
+			body:   `{"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per network. Retry after 39s"}}`,
+			want:   "Free limit reached: 1 reply every 45 seconds per network. Retry after 39s",
+		},
+		"openai envelope": {
+			status: http.StatusBadRequest,
+			body:   `{"error":{"message":"Invalid model or alias","type":"invalid_request_error","code":"BAD_REQUEST"}}`,
+			want:   "Invalid model or alias",
+		},
+		"plain error string": {
+			status: http.StatusBadRequest,
+			body:   `{"error":"bad request body"}`,
+			want:   "bad request body",
+		},
+		"non json": {
+			status: http.StatusBadGateway,
+			body:   `Bad Gateway from nginx`,
+			want:   "Bad Gateway from nginx",
+		},
+	}
+	for name, c := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(c.status)
+			_, _ = w.Write([]byte(c.body))
+		}))
+		p := NewProvider(Config{Type: OpenAIProvider, URL: srv.URL, Model: "m"})
+		err := p.ChatStream(context.Background(), Request{}, Handler{Delta: func(string) {}})
+		srv.Close()
+		if err == nil {
+			t.Fatalf("%s: a non-200 answer must fail the turn", name)
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %q does not carry %q", name, err.Error(), c.want)
+		}
+		if strings.Contains(err.Error(), `"code"`) || strings.Contains(err.Error(), `{"`) {
+			t.Errorf("%s: error %q dumps the provider JSON", name, err.Error())
+		}
+	}
+}
+
+// TestOpenAIFreeLimitIsReportedNotRetried: a 402 from the free tier is a quota
+// notice (one reply per 45s, or the daily cap), not a busy slot. Waiting out a
+// 45-second (or midnight) quota inside one chat turn would freeze the panel;
+// the response goes straight to the caller for display instead.
+func TestOpenAIFreeLimitIsReportedNotRetried(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per network. Retry after 39s"}}`))
+	}))
+	defer srv.Close()
+
+	p := NewProvider(Config{Type: OpenAIProvider, URL: srv.URL, Model: "m"})
+	err := p.ChatStream(context.Background(), Request{}, Handler{Delta: func(string) {}})
+	if err == nil || !strings.Contains(err.Error(), "Free limit reached") {
+		t.Fatalf("error = %v, want the provider's free-limit message", err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 1 {
+		t.Fatalf("requests = %d, want exactly 1 (the quota is not a busy retry)", n)
+	}
+}
+
 // TestCoarenaBaseURLComposesV1 pins the endpoint shape of the Coarena preset:
 // the base stops at /api, so the default /v1 prefix must compose
 // /api/v1/models and /api/v1/chat/completions (never /api/models or /v1/v1).

@@ -30,6 +30,12 @@ func TestDefaults(t *testing.T) {
 	if cfg.AI.OllamaURL != PollinationsPreset().BaseURL {
 		t.Errorf("ollama_url = %q", cfg.AI.OllamaURL)
 	}
+	// 0 leaves the response-header wait to the provider: 30s normally, 120s on
+	// the keyless Pollinations tier, whose server may hold a stream for up to
+	// 45 seconds waiting out its reply slot. A baked-in 30 cut that wait off.
+	if cfg.AI.ResponseTimeout != 0 {
+		t.Errorf("response_timeout = %d, want 0 (provider default)", cfg.AI.ResponseTimeout)
+	}
 	if cfg.UI.TreeWidth != 25 {
 		t.Errorf("tree_width = %d, want 25", cfg.UI.TreeWidth)
 	}

@@ -148,11 +148,23 @@ const DefaultResponseTimeout = responseHdrTimout
 // running").
 const freeTierHeaderTimeout = 120 * time.Second
 
+// isPollinationsHost reports whether host[:port] points at the public
+// Pollinations hosts (text.pollinations.ai, gen.pollinations.ai, …). The port,
+// when present, is not part of the match.
+func isPollinationsHost(host string) bool {
+	host = strings.ToLower(host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(host, ".")
+	return host == "pollinations.ai" || strings.HasSuffix(host, ".pollinations.ai")
+}
+
 // defaultHeaderTimeout picks the header wait for a host that has no configured
 // one. Only the keyless tiers get the long budget; a paid endpoint that has not
 // answered in 30s is worth reporting.
 func defaultHeaderTimeout(host string) time.Duration {
-	if strings.HasSuffix(host, "pollinations.ai") {
+	if isPollinationsHost(host) {
 		return freeTierHeaderTimeout
 	}
 	return responseHdrTimout
@@ -261,10 +273,21 @@ func NewProvider(cfg Config) Provider {
 		if p := "/" + strings.Trim(cfg.ModelsPath, "/"); cfg.ModelsPath != "" {
 			modelsPath = p
 		}
+		// Pollinations' Classic text API serves chat completions at
+		// POST /openai itself (the docs also name /v1/chat/completions). An
+		// /openai/… tail is that worker's prompt-path route, not an OpenAI
+		// path prefix: appending /chat/completions there only happens to work
+		// while the body's messages override the path prompt, so use the
+		// documented endpoint.
+		chatPath := apiPath + "/chat/completions"
+		if isPollinationsHost(host) && apiPath == "/openai" {
+			chatPath = apiPath
+		}
 		return &openAIProvider{
 			url:        cfg.URL,
 			host:       host,
 			apiPath:    apiPath,
+			chatPath:   chatPath,
 			modelsPath: modelsPath,
 			model:      cfg.Model,
 			apiKey:     cfg.APIKey,

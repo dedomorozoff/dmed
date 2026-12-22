@@ -213,8 +213,10 @@ type AIConfig struct {
 	// ToolRounds caps the chat tool-calling loop depth; 0 uses the built-in cap (6).
 	ToolRounds int
 	// ResponseTimeout is how long a chat request waits for the server's response
-	// headers, in seconds. 0 uses the built-in 30s. A slow free tier deserves a
-	// longer wait; a request that misses it is retried once automatically.
+	// headers, in seconds. 0 uses the provider default: 30s, or 120s on the
+	// keyless Pollinations tier, whose server makes a stream wait out the
+	// 45-second reply slot before answering. A request that misses the wait is
+	// retried once automatically.
 	ResponseTimeout int
 	// AllowRun: "always" runs the model's commands, "never" blocks them, and
 	// "ask" pauses for explicit per-command confirmation.
@@ -558,17 +560,21 @@ func Defaults() Config {
 			SkippedDirs:  []string{".git", "node_modules"},
 		},
 		AI: AIConfig{
-			Provider:        free.Name,
-			Model:           "",
-			OllamaURL:       free.BaseURL,
-			APIPath:         free.APIPath,
-			ModelsPath:      free.ModelsPath,
-			ContextMax:      6000,
-			Temperature:     0,
-			NumCtx:          0,
-			NumPredict:      0,
-			ToolRounds:      0,
-			ResponseTimeout: 30,
+			Provider:    free.Name,
+			Model:       "",
+			OllamaURL:   free.BaseURL,
+			APIPath:     free.APIPath,
+			ModelsPath:  free.ModelsPath,
+			ContextMax:  6000,
+			Temperature: 0,
+			NumCtx:      0,
+			NumPredict:  0,
+			ToolRounds:  0,
+			// 0 means the provider default, which is longer on the keyless
+			// Pollinations tier (120s) than on a paid endpoint (30s): the
+			// free tier's server may hold a stream up to 45s for its reply
+			// slot, and a 30s cutoff turned that wait into a retry and a 429.
+			ResponseTimeout: 0,
 			// Safe by default: the model may propose a shell command, but a
 			// human confirms each one. Set allow_run = always to opt out.
 			AllowRun: "ask",
@@ -1397,10 +1403,11 @@ type AIPreset struct {
 const DefaultOllamaURL = "http://localhost:11434"
 
 // PollinationsPreset is the no-signup provider: a public OpenAI-compatible
-// endpoint that answers without a key. The anonymous tier is rate-limited to
-// roughly one request per 15 seconds, which is fine for a human-driven chat and
-// useless for a batch job — that is why it is offered as a fallback, not as the
-// default.
+// endpoint that answers without a key. The anonymous tier answers one reply
+// per 45 seconds per network (100 a day), one request in flight at a time,
+// with a 16,000-character prompt and 1,500-token reply cap — fine for a
+// human-driven chat and useless for a batch job, which is why it is offered as
+// a fallback, not as the only option.
 func PollinationsPreset() AIPreset {
 	return AIPreset{
 		Name:  "Pollinations (free, no key)",

@@ -509,9 +509,18 @@ The code is split into focused internal packages:
   (local), `openai.go` (OpenAI-compatible, SSE streaming). `[ai]` config.
   `Config.APIPath`/`ModelsPath` exist because "OpenAI-compatible" does not mean
   `/v1`: Pollinations serves the same protocol under `/openai` and lists models
-  at `/models`. Anything adding a provider preset must carry those paths into
+  at `/models`. For a Pollinations host the chat endpoint is `/openai` itself
+  (`chatPath`, not `/openai/chat/completions` — under `/openai` the worker
+  treats the path tail as a prompt route); `/v1/chat/completions` is the other
+  documented spelling. Anything adding a provider preset must carry those paths into
   both `NewProvider` and `WriteAI`, or the probe will 404 and be reported as a
-  connection failure. `Handler.Usage` reports each stream's token counts —
+  connection failure. A non-200 response is rendered from the provider's
+  `error.message` (the free tier's quota notice carries a retry hint there),
+  and a 402 is reported rather than retried — the quota is not a busy slot.
+  `response_timeout` defaults to 0 ("provider default"), which is 120s on the
+  keyless tier because its server may hold a stream up to 45s for the reply
+  slot; a baked-in 30s cut that wait off and turned it into a retry and a 429.
+  `Handler.Usage` reports each stream's token counts —
   Ollama's ride the final chunk, an OpenAI server sends a usage-only chunk
   *after* `finish_reason`, which is why the OpenAI reader drains to `[DONE]`
   instead of returning at the finish and why the request asks
