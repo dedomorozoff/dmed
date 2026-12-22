@@ -1241,7 +1241,7 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.sqlOpen {
 			return m.handleSqlite(s, msg), true
 		}
-		if m.tblOpen {
+		if m.tblOpen && !m.agentReviewMode {
 			return m.handleTable(s, msg), true
 		}
 		// A hex edit opens the agent review without closing the grid: the

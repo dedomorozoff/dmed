@@ -1361,6 +1361,19 @@ point of writing them down is not to plan the same work twice.
       SQLite browser's grid painting and shared status row: arrows move,
       PgUp/PgDn page, Home starts, End counts once on demand, Esc closes. The
       reader is read-only by construction, so there is no second write path.
+- [x] **Table cell editing.** Done 2026-12-22: Enter on a CSV/TSV/JSONL cell
+      opens an in-place editor (its own `table-edit` pane, like the SQLite
+      cell editor) with a live preview in the grid; Enter turns the value into
+      a whole-file text `agent.Change` and opens the agent diff review, so the
+      grid still never writes — accept goes through the atomic `Applier` and
+      reloads the grid on the same cell, reject leaves the file untouched.
+      `tableview.CellValue` returns the unclipped value (display cells are
+      clipped at 512 runes, and editing from the clipped text would truncate),
+      and `tableview.CellChange` re-encodes only the edited CSV/TSV record
+      (quoting as needed, terminator preserved) or rewrites the JSONL object
+      (typed valid JSON stays JSON, free text becomes a string). Parquet,
+      irregular JSONL rows and files past the 64 MiB Change cap are refused.
+      The bottom row carries the edit prompt; `table.keys` now names Enter.
 - [x] **Parquet viewer.** Done 2026-12-16: `internal/parquetview` reads a
       footer and one page at a time through pure-Go parquet-go (no CGO; the
       8-platform cross build is checked). `internal/tableview` exposes it as the

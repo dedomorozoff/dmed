@@ -353,7 +353,8 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "sqlite.table-prev", chords: []string{"shift+tab"}},
 		{act: "sqlite.schema", chords: []string{"s"}},
 	},
-	// The CSV/TSV/JSONL grid: read-only, so no edit or filter commands.
+	// The CSV/TSV/JSONL grid: Enter edits the cursor cell through the agent
+	// diff review; Parquet stays read-only.
 	"table": {
 		{act: "table.close", chords: []string{"esc", "q"}, flags: protected},
 		{act: "table.up", chords: []string{"up", "k"}},
@@ -364,6 +365,14 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "table.page-down", chords: []string{"pgdown"}},
 		{act: "table.top", chords: []string{"home", "g"}},
 		{act: "table.bottom", chords: []string{"end", "G"}},
+		{act: "table.edit-cell", chords: []string{"enter"}},
+	},
+	// The table cell editor: its own pane (like sqlite-edit) so Esc cancels
+	// the edit rather than closing the grid, and typing is not a command.
+	"table-edit": {
+		{act: "table-edit.commit", chords: []string{"enter"}},
+		{act: "table-edit.cancel", chords: []string{"esc", "ctrl+c"}, flags: protected},
+		{act: "table-edit.erase", chords: []string{"backspace"}, flags: protected},
 	},
 	// Structured logs: a stream (follow, filters, a bounded ring), not a data
 	// grid. The input commands are a separate pane so a filter prompt receives

@@ -876,7 +876,7 @@ func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
 		// The wheel moves the rows one by one, like in the buffer.
 		m.sqliteMove(dir, 0)
 		return nil
-	case m.tblOpen:
+	case m.tblOpen && !m.agentReviewMode:
 		m.tableMove(dir, 0)
 		return nil
 	case m.hexOpen:

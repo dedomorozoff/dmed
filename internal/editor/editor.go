@@ -643,9 +643,10 @@ type Model struct {
 	sqlSchemaOffY int
 	sqlSchemaText string
 
-	// Table browser (CSV/TSV/JSONL): a full-screen read-only grid over a
-	// paged file, opened from the file's extension. The reader keeps a sparse
-	// byte index instead of loading the file, so only one page is in memory.
+	// Table browser (CSV/TSV/JSONL/Parquet): a full-screen grid over a paged
+	// file, opened from the file's extension. The reader keeps a sparse byte
+	// index instead of loading the file, so only one page is in memory; cell
+	// edits are proposed as reviewed Changes, never written here.
 	tblOpen   bool
 	tblPath   string
 	tblReader *tableview.Reader
@@ -658,6 +659,7 @@ type Model struct {
 	tblOffX   int // horizontal scroll in characters
 	tblTotal  int // -1 until the file has been counted
 	tblErr    string
+	tblEdit   *tableCellEdit // active cell editor, nil otherwise
 
 	// Structured-log viewer: journalctl -o json or a JSONL file read as a
 	// stream. The ring is bounded and filters look at parsed fields, so the

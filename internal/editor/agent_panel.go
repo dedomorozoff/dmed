@@ -682,6 +682,10 @@ func (m *Model) acceptAgentReview() {
 			_ = m.tryOpenHex(m.hexPath)
 			continue
 		}
+		if m.tblOpen && m.refreshTableViewer(full) {
+			// The edited table stays in the grid, on the same cell.
+			continue
+		}
 		if !commitFailed {
 			m.openAiFile(filepath.ToSlash(p), true)
 		}
@@ -689,9 +693,9 @@ func (m *Model) acceptAgentReview() {
 
 	m.agentQueue.SetStatus(task.ID, agent.StatusApplied)
 	m.agentReviewMode = false
-	if m.hexOpen {
-		// The edited blob is reloaded in the grid; keep it in front rather
-		// than moving focus to a panel that would paint over it.
+	if m.hexOpen || m.tblOpen {
+		// The edited blob/table is reloaded in its grid; keep it in front
+		// rather than moving focus to a panel that would paint over it.
 		m.agentOpen = false
 		m.agentFocus = false
 	} else {
@@ -753,6 +757,9 @@ func (m *Model) handleAgentUndoMsg(msg agentUndoMsg) {
 			// worktree-relative, resolved against the repository root (the
 			// editor's baseDir can differ, e.g. `dmed file` from elsewhere).
 			full := filepath.Join(m.repo.Root, filepath.FromSlash(rel))
+			if m.refreshTableViewer(full) {
+				continue
+			}
 			m.openAiFile(full, true)
 		}
 	}
@@ -773,7 +780,7 @@ func agentFullPath(base, rel string) string {
 func (m *Model) rejectAgentReview() {
 	m.agentQueue.SetStatus(m.agentReviewTaskID, agent.StatusDone)
 	m.agentReviewMode = false
-	if m.hexOpen {
+	if m.hexOpen || m.tblOpen {
 		// The grid is still on the original bytes; return to it directly.
 		m.agentOpen = false
 		m.agentFocus = false

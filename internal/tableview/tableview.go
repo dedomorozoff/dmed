@@ -6,7 +6,8 @@
 // A table dump is a stream, not a slice. A two-gigabyte CSV has to open as
 // fast as a two-kilobyte one, so the reader keeps a sparse index of byte
 // offsets (one per checkpointEvery records) instead of materializing rows.
-// Nothing here writes to the file: the view is read-only by construction.
+// Nothing here writes to the file: edit.go only proposes the file before and
+// after a cell change, for the editor's reviewed Change path to apply.
 package tableview
 
 import (

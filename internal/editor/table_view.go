@@ -15,8 +15,18 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"dmed/internal/agent"
 	"dmed/internal/tableview"
 )
+
+// tableCellEdit is the active in-place cell editor: the absolute data row and
+// column, the original text (so a no-op can be recognised before building a
+// Change) and the runes typed so far.
+type tableCellEdit struct {
+	row, col int
+	old      string
+	buf      []rune
+}
 
 const (
 	tablePageSize    = 60
@@ -49,6 +59,7 @@ func (m *Model) tryOpenTable(path string) error {
 	m.tblOff, m.tblOffY, m.tblRow, m.tblCol, m.tblOffX = 0, 0, 0, 0, 0
 	m.tblTotal = -1
 	m.tblErr = ""
+	m.tblEdit = nil
 	m.tblCols = r.Columns()
 	m.reloadTable()
 	return nil
@@ -68,6 +79,7 @@ func (m *Model) closeTable() {
 	m.tblOff, m.tblOffY, m.tblRow, m.tblCol, m.tblOffX = 0, 0, 0, 0, 0
 	m.tblTotal = -1
 	m.tblErr = ""
+	m.tblEdit = nil
 	m.msg = m.t("msg.table_closed")
 }
 
@@ -284,6 +296,11 @@ func (m Model) tableGridRow(i int) string {
 			} else if c < len(row.Cells) {
 				text = row.Cells[c]
 			}
+			if m.tblEdit != nil && m.tblOff+i == m.tblEdit.row && c == m.tblEdit.col {
+				// The typed value is the cell's preview, like the hex editor's
+				// two digits: the grid paints what Enter is about to propose.
+				text = string(m.tblEdit.buf)
+			}
 			if i == m.tblRow && c == m.tblCol {
 				kind = 2
 			}
@@ -324,7 +341,10 @@ func (m Model) tableBottom() string {
 	return truncateCell(line, m.editorAreaWidth())
 }
 
-func (m *Model) handleTable(s string, _ tea.KeyPressMsg) tea.Cmd {
+func (m *Model) handleTable(s string, msg tea.KeyPressMsg) tea.Cmd {
+	if m.tblEdit != nil {
+		return m.handleTableEdit(s, msg)
+	}
 	switch m.paneCmd("table", s) {
 	case "table.close":
 		m.closeTable()
@@ -344,8 +364,134 @@ func (m *Model) handleTable(s string, _ tea.KeyPressMsg) tea.Cmd {
 		m.tableGoto(0)
 	case "table.bottom":
 		m.tableEnd()
+	case "table.edit-cell":
+		m.beginTableEdit()
 	case paneUnbound:
 		return nil
 	}
 	return nil
+}
+
+// ---- Cell editing: the edit is a Change, never a direct write ----
+
+// tableEditLine is the bottom row while a cell is being edited.
+func (m Model) tableEditLine() string {
+	e := m.tblEdit
+	if e == nil || e.col >= len(m.tblCols) {
+		return ""
+	}
+	label := m.t("table.edit_col", m.tblCols[e.col])
+	hint := "  " + m.t("table.edit_hint")
+	return truncateCell(label+string(e.buf)+"▌"+hint, m.editorAreaWidth())
+}
+
+// beginTableEdit starts the in-place editor on the cursor cell. Nothing is
+// written here: a commit builds a Change and sends it through the agent diff
+// review, so the grid is not a second write path.
+func (m *Model) beginTableEdit() {
+	if !m.tblOpen || m.tblReader == nil {
+		return
+	}
+	if !tableview.Editable(m.tblReader.Format()) {
+		m.msg = m.t("table.edit_readonly")
+		return
+	}
+	if m.tblReader.Size() > tableview.EditCap {
+		m.msg = m.t("table.edit_too_big", hexSizeText(tableview.EditCap))
+		return
+	}
+	if m.tblRow < 0 || m.tblRow >= len(m.tblRows) || m.tblCol < 0 || m.tblCol >= len(m.tblCols) {
+		return
+	}
+	if m.tblRows[m.tblRow].Irregular {
+		m.msg = m.t("table.edit_irregular")
+		return
+	}
+	abs := m.tblOff + m.tblRow
+	old, err := m.tblReader.CellValue(abs, m.tblCol)
+	if err != nil {
+		m.msg = m.t("table.edit_fail", err.Error())
+		return
+	}
+	m.tblEdit = &tableCellEdit{row: abs, col: m.tblCol, old: old, buf: []rune(old)}
+}
+
+// handleTableEdit drives the cell editor: typed text is the new value, Enter
+// commits, Esc cancels, Backspace erases. The command keys are pane commands
+// like any other pane's, so [keys] can rebind them.
+func (m *Model) handleTableEdit(s string, msg tea.KeyPressMsg) tea.Cmd {
+	switch m.paneCmd("table-edit", s) {
+	case "table-edit.commit":
+		return m.tableEditCommit()
+	case "table-edit.cancel":
+		m.tblEdit = nil
+	case "table-edit.erase":
+		if e := m.tblEdit; e != nil && len(e.buf) > 0 {
+			e.buf = e.buf[:len(e.buf)-1]
+		}
+	case paneUnbound:
+		return nil
+	default:
+		if m.tblEdit != nil && msg.Text != "" {
+			m.tblEdit.buf = append(m.tblEdit.buf, []rune(msg.Text)...)
+		}
+	}
+	return nil
+}
+
+// tableEditCommit turns the typed value into a whole-file Change and opens
+// the agent review on it. The file is not written here: the change waits for
+// the human's y in the review and lands through the same atomic Applier every
+// other agent edit uses.
+func (m *Model) tableEditCommit() tea.Cmd {
+	e := m.tblEdit
+	m.tblEdit = nil
+	if e == nil || m.tblReader == nil || m.tblPath == "" {
+		return nil
+	}
+	value := string(e.buf)
+	if value == e.old {
+		m.msg = m.t("table.edit_same")
+		return nil
+	}
+	rel := m.relPath(m.tblPath)
+	if filepath.IsAbs(rel) || strings.HasPrefix(filepath.ToSlash(rel), "..") {
+		m.msg = m.t("table.edit_outside")
+		return nil
+	}
+	orig, next, err := m.tblReader.CellChange(e.row, e.col, value)
+	if err != nil {
+		m.msg = m.t("table.edit_fail", err.Error())
+		return nil
+	}
+	ch := agent.Change{Path: rel, Orig: orig, New: next}
+	var cmd tea.Cmd
+	if m.agentQueue == nil {
+		cmd = m.ensureAgent()
+	}
+	col := ""
+	if e.col >= 0 && e.col < len(m.tblCols) {
+		col = m.tblCols[e.col]
+	}
+	prompt := fmt.Sprintf("table edit: %s row %d %s: %q -> %q", rel, e.row+1, col, e.old, value)
+	task := m.agentQueue.EnqueueReview(prompt, []agent.Change{ch})
+	m.startAgentReview(task.ID)
+	return cmd
+}
+
+// refreshTableViewer reloads the open table grid when the applied or reverted
+// path is the file it shows, keeping the cursor on the same row and column.
+func (m *Model) refreshTableViewer(full string) bool {
+	if !m.tblOpen || m.tblReader == nil || !sameHexPath(m.tblPath, full) {
+		return false
+	}
+	absRow, col := m.tblOff+m.tblRow, m.tblCol
+	if err := m.tryOpenTable(m.tblPath); err != nil {
+		return false
+	}
+	m.tableGoto(absRow)
+	m.tblCol = col
+	m.clampTableCursor()
+	m.clampTableOffX()
+	return true
 }

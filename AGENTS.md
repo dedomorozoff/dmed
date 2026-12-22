@@ -614,8 +614,16 @@ The code is split into focused internal packages:
   viewer answers the same JSONL question with different semantics; both readers
   call it, so a value cannot mean one thing in a table and another in a log.
   The editor's `table_view.go` reuses the SQLite grid painter and shared status
-  row, and is read-only by construction — a table grid must not become a second
-  way to write a file behind review.
+  row. Enter edits the cursor cell (`table-edit` pane): `CellValue` returns the
+  full unclipped value, and `CellChange` returns the whole file before and
+  after (CSV/TSV re-encode only the edited record, quoting as needed and
+  keeping its terminator; JSONL rewrites the object, keeping a typed valid
+  JSON value as JSON and storing free text as a string). That pair becomes an
+  ordinary text `agent.Change` enqueued with `EnqueueReview`, so the grid still
+  never writes a file itself — the edit lands through the agent diff review and
+  the atomic `Applier`, capped at `tableview.EditCap` (64 MiB) like the hex
+  byte edit. Parquet and irregular JSONL rows are refused; after accept the
+  grid reloads on the same cell.
 - `internal/logview/` — TUI-free streaming half of the structured-log viewer:
   `Session` reads a JSONL file or `journalctl -o json` (executed directly with
   fixed argv, not through a shell — stderr is discarded so its diagnostics do

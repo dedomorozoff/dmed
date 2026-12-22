@@ -246,7 +246,10 @@ func (m Model) viewHeight() int {
 func (m Model) contextBottomRow() string {
 	if m.diffViewOpen {
 		return m.diffBottom()
-	} else if m.tblOpen {
+	} else if m.tblOpen && !m.agentReviewMode {
+		if m.tblEdit != nil {
+			return m.tableEditLine()
+		}
 		return m.tableBottom()
 	} else if m.logOpen {
 		if m.logInput != logInputNone {
@@ -361,7 +364,7 @@ func (m Model) View() tea.View {
 		rows = append(rows, m.composeChatRail(m.composeSidebar(m.diffViewRows(h)))...)
 	} else if m.sqlOpen {
 		rows = append(rows, m.composeChatRail(m.composeSidebar(m.sqliteViewRows(h)))...)
-	} else if m.tblOpen {
+	} else if m.tblOpen && !m.agentReviewMode {
 		rows = append(rows, m.composeChatRail(m.composeSidebar(m.tableViewRows(h)))...)
 	} else if m.logOpen {
 		rows = append(rows, m.composeChatRail(m.composeSidebar(m.logViewRows(h)))...)

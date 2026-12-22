@@ -308,14 +308,22 @@ var enCatalog = map[string]string{
 	"sqlite.filter_hint":      "Enter apply · Esc cancel",
 	"sqlite.schema_title":     "schema: %s (Esc back)",
 
-	// Table viewer (CSV/TSV/JSONL): read-only paged grid.
-	"msg.table_opened":  "opened table: %s",
-	"msg.table_closed":  "closed table",
-	"msg.table_failed":  "table: %v",
-	"msg.table_counted": "%d rows",
-	"table.rows":        "rows %d-%d",
-	"table.rows_total":  "rows %d-%d of %d",
-	"table.keys":        "arrows move · PgUp/PgDn page · Home first · End last · Esc close",
+	// Table viewer (CSV/TSV/JSONL): paged grid; cell edits go through review.
+	"msg.table_opened":     "opened table: %s",
+	"msg.table_closed":     "closed table",
+	"msg.table_failed":     "table: %v",
+	"msg.table_counted":    "%d rows",
+	"table.rows":           "rows %d-%d",
+	"table.rows_total":     "rows %d-%d of %d",
+	"table.keys":           "arrows move · PgUp/PgDn page · Enter edit · Home first · End last · Esc close",
+	"table.edit_col":       "edit %s: ",
+	"table.edit_hint":      "Enter review · Esc cancel",
+	"table.edit_readonly":  "this table format is read-only",
+	"table.edit_irregular": "this JSONL row does not match the columns; it is read-only",
+	"table.edit_too_big":   "file is too large for a reviewed edit (cap %s)",
+	"table.edit_fail":      "cannot edit: %s",
+	"table.edit_outside":   "this file is outside the project; a table edit is reviewed against the project root",
+	"table.edit_same":      "value is unchanged",
 
 	// Structured log viewer: a bounded stream, not a second table reader.
 	"msg.log_opened":          "opened log: %s",
@@ -1042,14 +1050,22 @@ var ruCatalog = map[string]string{
 	"sqlite.filter_hint":      "Enter применить · Esc отмена",
 	"sqlite.schema_title":     "схема: %s (Esc назад)",
 
-	// Табличный просмотр (CSV/TSV/JSONL): постраничная сетка только для чтения.
-	"msg.table_opened":  "открыта таблица: %s",
-	"msg.table_closed":  "таблица закрыта",
-	"msg.table_failed":  "таблица: %v",
-	"msg.table_counted": "строк: %d",
-	"table.rows":        "строки %d-%d",
-	"table.rows_total":  "строки %d-%d из %d",
-	"table.keys":        "стрелки — движение · PgUp/PgDn страница · Home начало · End конец · Esc закрыть",
+	// Табличный просмотр (CSV/TSV/JSONL): постраничная сетка; правки — через ревью.
+	"msg.table_opened":     "открыта таблица: %s",
+	"msg.table_closed":     "таблица закрыта",
+	"msg.table_failed":     "таблица: %v",
+	"msg.table_counted":    "строк: %d",
+	"table.rows":           "строки %d-%d",
+	"table.rows_total":     "строки %d-%d из %d",
+	"table.keys":           "стрелки — движение · PgUp/PgDn страница · Enter правка · Home начало · End конец · Esc закрыть",
+	"table.edit_col":       "правка %s: ",
+	"table.edit_hint":      "Enter ревью · Esc отмена",
+	"table.edit_readonly":  "этот формат таблицы — только чтение",
+	"table.edit_irregular": "эта строка JSONL не совпадает с колонками; только чтение",
+	"table.edit_too_big":   "файл слишком велик для правки через ревью (лимит %s)",
+	"table.edit_fail":      "нельзя изменить: %s",
+	"table.edit_outside":   "файл вне проекта; правка таблицы проходит проверку относительно корня проекта",
+	"table.edit_same":      "значение не изменилось",
 
 	// Потоковый просмотр логов: ограниченный поток, а не второй читатель таблиц.
 	"msg.log_opened":          "открыт лог: %s",
