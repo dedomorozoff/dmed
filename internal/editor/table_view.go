@@ -80,6 +80,7 @@ func (m *Model) closeTable() {
 	m.tblTotal = -1
 	m.tblErr = ""
 	m.tblEdit = nil
+	m.tblFocusLast = false
 	m.msg = m.t("msg.table_closed")
 }
 
@@ -366,13 +367,17 @@ func (m *Model) handleTable(s string, msg tea.KeyPressMsg) tea.Cmd {
 		m.tableEnd()
 	case "table.edit-cell":
 		m.beginTableEdit()
+	case "table.insert-row":
+		return m.tableInsertRow()
+	case "table.delete-row":
+		return m.tableDeleteRow()
 	case paneUnbound:
 		return nil
 	}
 	return nil
 }
 
-// ---- Cell editing: the edit is a Change, never a direct write ----
+// ---- Cell and row editing: the edit is a Change, never a direct write ----
 
 // tableEditLine is the bottom row while a cell is being edited.
 func (m Model) tableEditLine() string {
@@ -439,6 +444,41 @@ func (m *Model) handleTableEdit(s string, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// tableChangeTarget checks the shared preconditions for a reviewed table
+// change and names the project-relative path; "" means the reason is already
+// on the status bar.
+func (m *Model) tableChangeTarget() string {
+	if !m.tblOpen || m.tblReader == nil {
+		return ""
+	}
+	if !tableview.Editable(m.tblReader.Format()) {
+		m.msg = m.t("table.edit_readonly")
+		return ""
+	}
+	if m.tblReader.Size() > tableview.EditCap {
+		m.msg = m.t("table.edit_too_big", hexSizeText(tableview.EditCap))
+		return ""
+	}
+	rel := m.relPath(m.tblPath)
+	if filepath.IsAbs(rel) || strings.HasPrefix(filepath.ToSlash(rel), "..") {
+		m.msg = m.t("table.edit_outside")
+		return ""
+	}
+	return rel
+}
+
+// reviewTableChange enqueues an already-reviewed table Change and opens the
+// agent diff review on it. Nothing is written here.
+func (m *Model) reviewTableChange(prompt string, ch agent.Change) tea.Cmd {
+	var cmd tea.Cmd
+	if m.agentQueue == nil {
+		cmd = m.ensureAgent()
+	}
+	task := m.agentQueue.EnqueueReview(prompt, []agent.Change{ch})
+	m.startAgentReview(task.ID)
+	return cmd
+}
+
 // tableEditCommit turns the typed value into a whole-file Change and opens
 // the agent review on it. The file is not written here: the change waits for
 // the human's y in the review and lands through the same atomic Applier every
@@ -454,9 +494,8 @@ func (m *Model) tableEditCommit() tea.Cmd {
 		m.msg = m.t("table.edit_same")
 		return nil
 	}
-	rel := m.relPath(m.tblPath)
-	if filepath.IsAbs(rel) || strings.HasPrefix(filepath.ToSlash(rel), "..") {
-		m.msg = m.t("table.edit_outside")
+	rel := m.tableChangeTarget()
+	if rel == "" {
 		return nil
 	}
 	orig, next, err := m.tblReader.CellChange(e.row, e.col, value)
@@ -464,19 +503,58 @@ func (m *Model) tableEditCommit() tea.Cmd {
 		m.msg = m.t("table.edit_fail", err.Error())
 		return nil
 	}
-	ch := agent.Change{Path: rel, Orig: orig, New: next}
-	var cmd tea.Cmd
-	if m.agentQueue == nil {
-		cmd = m.ensureAgent()
-	}
 	col := ""
 	if e.col >= 0 && e.col < len(m.tblCols) {
 		col = m.tblCols[e.col]
 	}
 	prompt := fmt.Sprintf("table edit: %s row %d %s: %q -> %q", rel, e.row+1, col, e.old, value)
-	task := m.agentQueue.EnqueueReview(prompt, []agent.Change{ch})
-	m.startAgentReview(task.ID)
-	return cmd
+	m.tblFocusLast = false
+	return m.reviewTableChange(prompt, agent.Change{Path: rel, Orig: orig, New: next})
+}
+
+// tableInsertRow proposes an empty row appended to the end of the table. The
+// grid jumps to it once the review accepts.
+func (m *Model) tableInsertRow() tea.Cmd {
+	if !m.tblOpen || m.tblReader == nil {
+		return nil
+	}
+	rel := m.tableChangeTarget()
+	if rel == "" {
+		return nil
+	}
+	orig, next, err := m.tblReader.InsertRowChange()
+	if err != nil {
+		m.msg = m.t("table.edit_fail", err.Error())
+		return nil
+	}
+	m.tblFocusLast = true
+	prompt := fmt.Sprintf("table edit: %s append row", rel)
+	return m.reviewTableChange(prompt, agent.Change{Path: rel, Orig: orig, New: next})
+}
+
+// tableDeleteRow proposes removing the row under the cursor. The diff review
+// is the confirmation; the grid keeps the cursor at the same position after
+// the accept, which is now the following row.
+func (m *Model) tableDeleteRow() tea.Cmd {
+	if !m.tblOpen || m.tblReader == nil {
+		return nil
+	}
+	if m.tblRow < 0 || m.tblRow >= len(m.tblRows) {
+		return nil
+	}
+	abs := m.tblOff + m.tblRow
+	rel := m.tableChangeTarget()
+	if rel == "" {
+		return nil
+	}
+	orig, next, err := m.tblReader.DeleteRowChange(abs)
+	if err != nil {
+		m.msg = m.t("table.edit_fail", err.Error())
+		return nil
+	}
+	m.tblFocusLast = false
+	prompt := fmt.Sprintf("table edit: %s delete row %d", rel, abs+1)
+	return m.reviewTableChange(prompt, agent.Change{Path: rel, Orig: orig, New: next})
 }
 
 // refreshTableViewer reloads the open table grid when the applied or reverted
@@ -493,5 +571,14 @@ func (m *Model) refreshTableViewer(full string) bool {
 	m.tblCol = col
 	m.clampTableCursor()
 	m.clampTableOffX()
+	if m.tblFocusLast {
+		// An accepted insert lands at the end of the file: jump there so the
+		// new row is what the human sees, not the row they were editing.
+		m.tblFocusLast = false
+		if n, err := m.tblReader.Count(); err == nil && n > 0 {
+			m.tblTotal = n
+			m.tableGoto(n - 1)
+		}
+	}
 	return true
 }

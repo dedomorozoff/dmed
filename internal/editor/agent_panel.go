@@ -660,6 +660,7 @@ func (m *Model) acceptAgentReview() {
 	if err := m.agentApplier.Apply(task.Changes); err != nil {
 		m.msg = m.t("msg.agent_apply_fail", err.Error())
 		m.agentReviewMode = false
+		m.tblFocusLast = false
 		return
 	}
 
@@ -780,6 +781,7 @@ func agentFullPath(base, rel string) string {
 func (m *Model) rejectAgentReview() {
 	m.agentQueue.SetStatus(m.agentReviewTaskID, agent.StatusDone)
 	m.agentReviewMode = false
+	m.tblFocusLast = false
 	if m.hexOpen || m.tblOpen {
 		// The grid is still on the original bytes; return to it directly.
 		m.agentOpen = false

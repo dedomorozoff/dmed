@@ -265,4 +265,114 @@ func TestTableEditRefusesParquet(t *testing.T) {
 	if !strings.Contains(stripANSI(m.msg), "read-only") {
 		t.Fatalf("msg = %q", m.msg)
 	}
+	for _, code := range []rune{'n', 'd'} {
+		m.msg = ""
+		m = press(m, tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl})
+		if m.agentReviewMode || !strings.Contains(stripANSI(m.msg), "read-only") {
+			t.Fatalf("ctrl+%c on parquet: review=%v msg=%q", code, m.agentReviewMode, m.msg)
+		}
+	}
+}
+
+func TestTableInsertRowReviewAcceptJumpsToNewRow(t *testing.T) {
+	content := "name,age\nalex,30\nbob,40\n"
+	m, path := openTableEdit(t, "people.csv", content)
+	m = press(m, tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	if m.agentCancel != nil {
+		t.Cleanup(m.agentCancel)
+	}
+	if !m.agentReviewMode {
+		t.Fatalf("Ctrl+N must open the review (msg=%q)", m.msg)
+	}
+	disk, _ := os.ReadFile(path)
+	if string(disk) != content {
+		t.Fatalf("insert wrote the file before accept: %q", disk)
+	}
+	task, ok := m.agentQueue.Find(m.agentReviewTaskID)
+	if !ok || task.Status != agent.StatusReview || len(task.Changes) != 1 {
+		t.Fatalf("review task = %+v ok=%v", task, ok)
+	}
+	if want := content + ",\n"; task.Changes[0].New != want || task.Changes[0].Orig != content {
+		t.Fatalf("change = %+v", task.Changes[0])
+	}
+	m = typeStr(m, "y")
+	newReader := m.tblReader
+	if newReader != nil {
+		t.Cleanup(func() { _ = newReader.Close() })
+	}
+	if m.agentReviewMode || !m.tblOpen {
+		t.Fatalf("after accept: review=%v tblOpen=%v (msg=%q)", m.agentReviewMode, m.tblOpen, m.msg)
+	}
+	disk, _ = os.ReadFile(path)
+	if string(disk) != content+",\n" {
+		t.Fatalf("disk = %q", disk)
+	}
+	if m.tblTotal != 3 || m.tblOff+m.tblRow != 2 {
+		t.Fatalf("cursor not on the appended row: total=%d off=%d row=%d", m.tblTotal, m.tblOff, m.tblRow)
+	}
+	if len(m.tblRows) < 3 || m.tblRows[2].Cells[0] != "" {
+		t.Fatalf("grid rows = %+v", m.tblRows)
+	}
+}
+
+func TestTableInsertRowRejectLeavesTheFileAlone(t *testing.T) {
+	content := "name,age\nalex,30\n"
+	m, path := openTableEdit(t, "people.csv", content)
+	m = press(m, tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	if m.agentCancel != nil {
+		t.Cleanup(m.agentCancel)
+	}
+	if !m.agentReviewMode {
+		t.Fatalf("review did not open (msg=%q)", m.msg)
+	}
+	m = typeStr(m, "n")
+	if m.agentReviewMode || !m.tblOpen || m.tblFocusLast {
+		t.Fatalf("after reject: review=%v tblOpen=%v focusLast=%v", m.agentReviewMode, m.tblOpen, m.tblFocusLast)
+	}
+	disk, _ := os.ReadFile(path)
+	if string(disk) != content {
+		t.Fatalf("reject wrote the file: %q", disk)
+	}
+	if m.tblRow != 0 || len(m.tblRows) != 1 {
+		t.Fatalf("grid moved after reject: row=%d rows=%+v", m.tblRow, m.tblRows)
+	}
+}
+
+func TestTableDeleteRowReviewAcceptKeepsCursorPosition(t *testing.T) {
+	content := "name,age\nalex,30\nbob,40\ncid,50\n"
+	m, path := openTableEdit(t, "people.csv", content)
+	m = press(m, tea.KeyPressMsg{Code: tea.KeyDown}) // cursor on bob
+	m = press(m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	if m.agentCancel != nil {
+		t.Cleanup(m.agentCancel)
+	}
+	if !m.agentReviewMode {
+		t.Fatalf("Ctrl+D must open the review (msg=%q)", m.msg)
+	}
+	disk, _ := os.ReadFile(path)
+	if string(disk) != content {
+		t.Fatalf("delete wrote the file before accept: %q", disk)
+	}
+	task, _ := m.agentQueue.Find(m.agentReviewTaskID)
+	if len(task.Changes) != 1 {
+		t.Fatalf("changes = %+v", task.Changes)
+	}
+	if want := "name,age\nalex,30\ncid,50\n"; task.Changes[0].New != want || task.Changes[0].Orig != content {
+		t.Fatalf("change = %+v", task.Changes[0])
+	}
+	m = typeStr(m, "y")
+	newReader := m.tblReader
+	if newReader != nil {
+		t.Cleanup(func() { _ = newReader.Close() })
+	}
+	if m.agentReviewMode || !m.tblOpen {
+		t.Fatalf("after accept: review=%v tblOpen=%v (msg=%q)", m.agentReviewMode, m.tblOpen, m.msg)
+	}
+	disk, _ = os.ReadFile(path)
+	if string(disk) != "name,age\nalex,30\ncid,50\n" {
+		t.Fatalf("disk = %q", disk)
+	}
+	if m.tblRow != 1 || len(m.tblRows) != 2 || m.tblRows[1].Cells[0] != "cid" {
+		t.Fatalf("cursor/grid after delete: row=%d rows=%+v", m.tblRow, m.tblRows)
+	}
 }

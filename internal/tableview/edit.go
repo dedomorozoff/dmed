@@ -155,6 +155,40 @@ func (r *Reader) CellValue(row, col int) (string, error) {
 	return fields[col], nil
 }
 
+// readForEdit reads the whole file for a reviewed rewrite, enforcing the
+// EditCap every change pays for.
+func (r *Reader) readForEdit() ([]byte, error) {
+	info, err := os.Stat(r.path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > EditCap {
+		return nil, fmt.Errorf("file is %d bytes (cap %d)", info.Size(), EditCap)
+	}
+	return os.ReadFile(r.path)
+}
+
+// fileEOL names the line ending the file already uses, so an appended row
+// does not mix CRLF and LF in the same table.
+func fileEOL(data []byte) string {
+	if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// encodeJSONObject writes one compact JSON object with HTML escaping off, the
+// one wire shape CellChange and InsertRowChange share.
+func encodeJSONObject(obj map[string]json.RawMessage) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(obj); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
+}
+
 // CellChange returns the whole file before and after replacing one cell of a
 // data row. CSV/TSV re-encode only the edited record (quoting as needed,
 // terminator preserved); JSONL rewrites the object as compact JSON with the
@@ -166,14 +200,7 @@ func (r *Reader) CellChange(row, col int, value string) (orig, next string, err 
 	if row < 0 || col < 0 || col >= len(r.columns) {
 		return "", "", fmt.Errorf("cell %d,%d out of range", row, col)
 	}
-	info, err := os.Stat(r.path)
-	if err != nil {
-		return "", "", err
-	}
-	if info.Size() > EditCap {
-		return "", "", fmt.Errorf("file is %d bytes (cap %d)", info.Size(), EditCap)
-	}
-	data, err := os.ReadFile(r.path)
+	data, err := r.readForEdit()
 	if err != nil {
 		return "", "", err
 	}
@@ -202,13 +229,10 @@ func (r *Reader) CellChange(row, col int, value string) (orig, next string, err 
 			}
 		}
 		obj[r.columns[col]] = jsonValueForEdit(value)
-		var buf bytes.Buffer
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		if eErr := enc.Encode(obj); eErr != nil {
-			return "", "", eErr
+		newContent, err = encodeJSONObject(obj)
+		if err != nil {
+			return "", "", err
 		}
-		newContent = strings.TrimSuffix(buf.String(), "\n")
 	} else {
 		fields := splitFields(raw, r.sep)
 		for len(fields) <= col {
@@ -222,6 +246,76 @@ func (r *Reader) CellChange(row, col int, value string) (orig, next string, err 
 	out.Write(data[:sp.start])
 	out.WriteString(newContent)
 	out.Write(term)
+	out.Write(data[sp.end:])
+	return orig, out.String(), nil
+}
+
+// InsertRowChange returns the whole file before and after appending an empty
+// data row: one all-empty record for CSV/TSV, an object with every discovered
+// column as an empty string for JSONL. The file's line-ending style is kept,
+// and a missing final newline is added before the new record.
+func (r *Reader) InsertRowChange() (orig, next string, err error) {
+	if !Editable(r.format) {
+		return "", "", fmt.Errorf("%s is read-only", r.format)
+	}
+	if len(r.columns) == 0 {
+		return "", "", fmt.Errorf("table has no columns")
+	}
+	data, err := r.readForEdit()
+	if err != nil {
+		return "", "", err
+	}
+	orig = string(data)
+	var newContent string
+	if r.format == JSONL {
+		obj := make(map[string]json.RawMessage, len(r.columns))
+		for _, k := range r.columns {
+			obj[k] = json.RawMessage(`""`)
+		}
+		newContent, err = encodeJSONObject(obj)
+		if err != nil {
+			return "", "", err
+		}
+	} else {
+		newContent = encodeFields(make([]string, len(r.columns)), r.sep)
+	}
+	eol := fileEOL(data)
+	var out bytes.Buffer
+	out.Grow(len(data) + len(newContent) + 2*len(eol))
+	out.Write(data)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		out.WriteString(eol)
+	}
+	out.WriteString(newContent)
+	out.WriteString(eol)
+	return orig, out.String(), nil
+}
+
+// DeleteRowChange returns the whole file before and after removing one data
+// row. The record's bytes, terminator included, disappear; every other byte
+// stays where it was. An irregular JSONL row can be deleted too — removing a
+// line never needs to parse it.
+func (r *Reader) DeleteRowChange(row int) (orig, next string, err error) {
+	if !Editable(r.format) {
+		return "", "", fmt.Errorf("%s is read-only", r.format)
+	}
+	if row < 0 {
+		return "", "", fmt.Errorf("row %d out of range", row)
+	}
+	data, err := r.readForEdit()
+	if err != nil {
+		return "", "", err
+	}
+	orig = string(data)
+	spans := recordSpans(data, r.format, r.sep)
+	idx := row + r.dataStart
+	if idx < 0 || idx >= len(spans) {
+		return "", "", fmt.Errorf("row %d out of range", row)
+	}
+	sp := spans[idx]
+	var out bytes.Buffer
+	out.Grow(len(data) - (sp.end - sp.start))
+	out.Write(data[:sp.start])
 	out.Write(data[sp.end:])
 	return orig, out.String(), nil
 }

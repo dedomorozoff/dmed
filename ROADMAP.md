@@ -1374,6 +1374,13 @@ point of writing them down is not to plan the same work twice.
       (typed valid JSON stays JSON, free text becomes a string). Parquet,
       irregular JSONL rows and files past the 64 MiB Change cap are refused.
       The bottom row carries the edit prompt; `table.keys` now names Enter.
+      Row operations match the SQLite browser's chords and use the same review
+      path: `Ctrl+N` appends an empty row (one empty field per column for
+      CSV/TSV, empty-string keys for JSONL, the file's own EOL style) and the
+      grid jumps to it after accept; `Ctrl+D` deletes the cursor row's bytes
+      with its terminator and leaves the cursor on the next row. Insert and
+      delete have their own `tableview.InsertRowChange`/`DeleteRowChange`; an
+      irregular JSONL line can be deleted even though it cannot be edited.
 - [x] **Parquet viewer.** Done 2026-12-16: `internal/parquetview` reads a
       footer and one page at a time through pure-Go parquet-go (no CGO; the
       8-platform cross build is checked). `internal/tableview` exposes it as the

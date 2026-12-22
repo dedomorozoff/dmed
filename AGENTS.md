@@ -623,7 +623,14 @@ The code is split into focused internal packages:
   never writes a file itself — the edit lands through the agent diff review and
   the atomic `Applier`, capped at `tableview.EditCap` (64 MiB) like the hex
   byte edit. Parquet and irregular JSONL rows are refused; after accept the
-  grid reloads on the same cell.
+  grid reloads on the same cell. `Ctrl+N` (`InsertRowChange`) appends an
+  all-empty row in the file's own EOL style — CSV/TSV one empty field per
+  column, JSONL one empty-string key per column — and the grid jumps to the
+  last row once the review accepts (`tblFocusLast`); `Ctrl+D`
+  (`DeleteRowChange`) removes the cursor row's bytes including its terminator
+  and keeps the cursor position (now the next row), and an irregular JSONL row
+  can be deleted because removing a line never parses it. Both are ordinary
+  reviewed Changes too.
 - `internal/logview/` — TUI-free streaming half of the structured-log viewer:
   `Session` reads a JSONL file or `journalctl -o json` (executed directly with
   fixed argv, not through a shell — stderr is discarded so its diagnostics do

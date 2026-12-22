@@ -366,6 +366,8 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "table.top", chords: []string{"home", "g"}},
 		{act: "table.bottom", chords: []string{"end", "G"}},
 		{act: "table.edit-cell", chords: []string{"enter"}},
+		{act: "table.insert-row", chords: []string{"ctrl+n"}},
+		{act: "table.delete-row", chords: []string{"ctrl+d"}},
 	},
 	// The table cell editor: its own pane (like sqlite-edit) so Esc cancels
 	// the edit rather than closing the grid, and typing is not a command.

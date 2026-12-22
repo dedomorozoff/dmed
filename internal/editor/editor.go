@@ -647,19 +647,20 @@ type Model struct {
 	// file, opened from the file's extension. The reader keeps a sparse byte
 	// index instead of loading the file, so only one page is in memory; cell
 	// edits are proposed as reviewed Changes, never written here.
-	tblOpen   bool
-	tblPath   string
-	tblReader *tableview.Reader
-	tblCols   []string
-	tblRows   []tableview.Row
-	tblOff    int // first data row of the loaded page
-	tblOffY   int // first loaded row visible in the viewport
-	tblRow    int // cursor row within the page
-	tblCol    int // cursor column
-	tblOffX   int // horizontal scroll in characters
-	tblTotal  int // -1 until the file has been counted
-	tblErr    string
-	tblEdit   *tableCellEdit // active cell editor, nil otherwise
+	tblOpen      bool
+	tblPath      string
+	tblReader    *tableview.Reader
+	tblCols      []string
+	tblRows      []tableview.Row
+	tblOff       int // first data row of the loaded page
+	tblOffY      int // first loaded row visible in the viewport
+	tblRow       int // cursor row within the page
+	tblCol       int // cursor column
+	tblOffX      int // horizontal scroll in characters
+	tblTotal     int // -1 until the file has been counted
+	tblErr       string
+	tblEdit      *tableCellEdit // active cell editor, nil otherwise
+	tblFocusLast bool           // jump to the last row after an accepted insert
 
 	// Structured-log viewer: journalctl -o json or a JSONL file read as a
 	// stream. The ring is bounded and filters look at parsed fields, so the

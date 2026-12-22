@@ -1,6 +1,7 @@
 package tableview
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -201,5 +202,132 @@ func TestParquetIsNotEditable(t *testing.T) {
 	}
 	if _, err := r.CellValue(0, 0); err == nil {
 		t.Fatal("a parquet cell value must be refused")
+	}
+	if _, _, err := r.InsertRowChange(); err == nil {
+		t.Fatal("a parquet row insert must be refused")
+	}
+	if _, _, err := r.DeleteRowChange(0); err == nil {
+		t.Fatal("a parquet row delete must be refused")
+	}
+}
+
+func TestInsertRowChangeCSVKeepsEOLAndColumns(t *testing.T) {
+	content := "name,age\r\nalex,30\r\n"
+	path := writeTable(t, "a.csv", content)
+	r, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	orig, next, err := r.InsertRowChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if orig != content {
+		t.Fatalf("Orig = %q, want exact disk content", orig)
+	}
+	if want := "name,age\r\nalex,30\r\n,\r\n"; next != want {
+		t.Fatalf("New = %q, want %q", next, want)
+	}
+	// A header without a trailing newline gets one before the new record.
+	path2 := writeTable(t, "b.csv", "a,b,c")
+	r2, err := Open(path2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r2.Close()
+	_, next, err = r2.InsertRowChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a,b,c\n,,\n"; next != want {
+		t.Fatalf("New = %q, want %q", next, want)
+	}
+}
+
+func TestInsertRowChangeJSONLUsesColumns(t *testing.T) {
+	content := "{\"id\":1,\"name\":\"alex\"}\n"
+	path := writeTable(t, "a.jsonl", content)
+	r, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	_, next, err := r.InsertRowChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := content + "{\"id\":\"\",\"name\":\"\"}\n"; next != want {
+		t.Fatalf("New = %q, want %q", next, want)
+	}
+}
+
+func TestDeleteRowChangeCSV(t *testing.T) {
+	content := "a,b\n1,2\n3,4\n5,6\n"
+	path := writeTable(t, "a.csv", content)
+	r, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, next, err := r.DeleteRowChange(1); err != nil || next != "a,b\n1,2\n5,6\n" {
+		t.Fatalf("middle delete = %q, %v", next, err)
+	}
+	if _, next, err := r.DeleteRowChange(2); err != nil || next != "a,b\n1,2\n3,4\n" {
+		t.Fatalf("last delete = %q, %v", next, err)
+	}
+	// The final record without a newline disappears whole.
+	path2 := writeTable(t, "b.csv", "a,b\n1,2\n3,4")
+	r2, err := Open(path2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r2.Close()
+	if _, next, err := r2.DeleteRowChange(1); err != nil || next != "a,b\n1,2\n" {
+		t.Fatalf("unterminated delete = %q, %v", next, err)
+	}
+	// A quoted record spanning a newline is removed as one record.
+	path3 := writeTable(t, "c.csv", "a,b\n\"x\ny\",2\n3,4\n")
+	r3, err := Open(path3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r3.Close()
+	if _, next, err := r3.DeleteRowChange(0); err != nil || next != "a,b\n3,4\n" {
+		t.Fatalf("multiline delete = %q, %v", next, err)
+	}
+	if _, _, err := r3.DeleteRowChange(9); err == nil {
+		t.Fatal("deleting past the last row must fail")
+	}
+}
+
+func TestDeleteRowChangeAllowsIrregularJSONL(t *testing.T) {
+	lines := make([]string, 0, 54)
+	for i := 0; i < 52; i++ {
+		lines = append(lines, `{"id":1,"ok":true}`)
+	}
+	lines = append(lines, `{"id":52,"extra":1}`, `not json`)
+	path := writeTable(t, "a.jsonl", strings.Join(lines, "\n")+"\n")
+	r, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	_, next, err := r.DeleteRowChange(52)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(next, "extra") || !strings.Contains(next, "not json") {
+		t.Fatalf("irregular row was not the one deleted: %q", next)
+	}
+	if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, next, err = r.DeleteRowChange(52) // now the "not json" line
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(next, "not json") {
+		t.Fatalf("raw line survived delete: %q", next)
 	}
 }
