@@ -39,36 +39,147 @@ type Options struct {
 	Err        io.Writer
 }
 
-// ParseArgs separates the ssh target from the paths the remote editor opens.
-// The target is one argv element to ssh, never a fragment of a shell line.
-func ParseArgs(args []string) (string, []string, error) {
-	if len(args) == 0 {
-		return "", nil, fmt.Errorf("usage: dmed ssh user@host [dir | files...]")
+// ParseArgs separates the ssh target, optional port and the paths the remote
+// editor opens. The target is one argv element to ssh, never a fragment of a
+// shell line. Port is passed as a separate argv element too (-p for ssh, -P for
+// scp) so it is never interpolated into a command string.
+func ParseArgs(args []string) (target string, port string, rest []string, err error) {
+	for len(args) > 0 {
+		switch {
+		case args[0] == "-p":
+			if len(args) < 2 {
+				return "", "", nil, fmt.Errorf("usage: dmed ssh [-p port] user@host [dir | files...]")
+			}
+			port = args[1]
+			if !validPort(port) {
+				return "", "", nil, fmt.Errorf("invalid ssh port %q", port)
+			}
+			args = args[2:]
+		case strings.HasPrefix(args[0], "-p") && len(args[0]) > 2:
+			port = args[0][2:]
+			if !validPort(port) {
+				return "", "", nil, fmt.Errorf("invalid ssh port %q", port)
+			}
+			args = args[1:]
+		case args[0] == "--":
+			args = args[1:]
+			if len(args) == 0 {
+				return "", "", nil, fmt.Errorf("usage: dmed ssh [-p port] user@host [dir | files...]")
+			}
+			target = args[0]
+			args = args[1:]
+			goto gotTarget
+		case strings.HasPrefix(args[0], "-"):
+			return "", "", nil, fmt.Errorf("unknown ssh option %q", args[0])
+		default:
+			target = args[0]
+			args = args[1:]
+			goto gotTarget
+		}
 	}
-	target := args[0]
+gotTarget:
 	if target == "" || strings.HasPrefix(target, "-") || strings.ContainsAny(target, " \t\r\n") {
-		return "", nil, fmt.Errorf("invalid ssh target %q", target)
+		if target == "" {
+			return "", "", nil, fmt.Errorf("usage: dmed ssh [-p port] user@host [dir | files...]")
+		}
+		return "", "", nil, fmt.Errorf("invalid ssh target %q", target)
 	}
-	return target, args[1:], nil
+	return target, port, args, nil
+}
+
+func validPort(p string) bool {
+	if p == "" || len(p) > 5 {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c < '0' || c > '9' {
+			return false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n > 0 && n <= 65535
 }
 
 // Detect asks the remote host for its home and uname pair in one call. An
 // unsupported pair is reported with the raw answer: guessing a binary would
 // produce a much less useful "exec format error" later.
-func Detect(ctx context.Context, o Options, target string) (Platform, error) {
+func Detect(ctx context.Context, o Options, target, port string) (Platform, error) {
 	normalize(&o)
-	out, err := o.Runner(ctx, nil, "", tool(o, "ssh"), target,
-		`printf '%s\n' "$HOME"; uname -s; uname -m`)
-	if err != nil {
-		return Platform{}, fmt.Errorf("detect %s: %w", target, err)
+	// Quote-safe probes: avoid nested single/double quotes because Go's
+	// Windows command-line quoting can mangle them before ssh.exe sees them.
+	// Each probe is one argv element passed to ssh.
+	probes := []string{
+		`echo $HOME; uname -s; uname -m`,
+		`sh -c "echo $HOME; uname -s; uname -m"`,
+		`uname -s; uname -m; echo $HOME`,
+		detectCmdExeCmd(),
+		detectPowerShellCmd(),
 	}
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) < 3 {
-		return Platform{}, fmt.Errorf("detect %s: unexpected answer %q", target, out)
+	var lastOut string
+	var lastErr error
+	for _, probe := range probes {
+		out, err := o.Runner(ctx, nil, "", tool(o, "ssh"), sshArgs(port, target, probe)...)
+		p, perr := parseDetect(out)
+		if err == nil && perr == nil {
+			return p, nil
+		}
+		if err == nil && perr != nil && strings.Contains(perr.Error(), "unsupported remote platform") {
+			return Platform{}, fmt.Errorf("detect %s: %w", target, perr)
+		}
+		if strings.TrimSpace(out) != "" {
+			lastOut = out
+		}
+		if err != nil {
+			lastErr = err
+		}
 	}
-	home := strings.TrimSpace(lines[0])
-	rawSys := strings.TrimSpace(lines[1])
-	rawArch := strings.TrimSpace(lines[2])
+	if lastOut != "" {
+		return Platform{}, fmt.Errorf("detect %s: unexpected answer %q (check manually: ssh -p %s %s uname -a)", target, strings.TrimSpace(lastOut), portOrDefault(port), target)
+	}
+	if lastErr != nil {
+		return Platform{}, fmt.Errorf("detect %s: %w (check manually: ssh -p %s %s uname -a)", target, lastErr, portOrDefault(port), target)
+	}
+	return Platform{}, fmt.Errorf("detect %s: no platform info received (check manually: ssh -p %s %s uname -a)", target, portOrDefault(port), target)
+}
+
+func portOrDefault(port string) string {
+	if port == "" {
+		return "22"
+	}
+	return port
+}
+
+// detectPowerShellCmd is for Windows OpenSSH servers whose default shell is
+// PowerShell/cmd. It prints HOME, OS and arch in the same 3-line shape.
+// No embedded double quotes: Go's Windows CreateProcess quoting mangles them.
+func detectPowerShellCmd() string {
+	return `powershell -NoProfile -Command $h=$env:USERPROFILE; if(-not $h){$h=$env:HOME}; Write-Output $h; Write-Output windows; $a=$env:PROCESSOR_ARCHITECTURE; if($a -eq 'AMD64'){Write-Output x86_64} elseif($a -eq 'ARM64'){Write-Output arm64} else {Write-Output $a.ToLower()}`
+}
+
+// detectCmdExeCmd is a last-resort probe for cmd.exe default shells.
+func detectCmdExeCmd() string {
+	return `cmd.exe /C echo %USERPROFILE%& echo windows& echo %PROCESSOR_ARCHITECTURE%`
+}
+
+func parseDetect(out string) (Platform, error) {
+	lines := strings.Split(strings.ReplaceAll(strings.TrimSpace(out), "\r\n", "\n"), "\n")
+	clean := make([]string, 0, len(lines))
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l != "" {
+			clean = append(clean, l)
+		}
+	}
+	if len(clean) < 3 {
+		return Platform{}, fmt.Errorf("unexpected answer %q", out)
+	}
+	// Take the last 3 non-empty lines to tolerate banner/motd noise.
+	clean = clean[len(clean)-3:]
+	home := clean[0]
+	rawSys := clean[1]
+	rawArch := clean[2]
 	sys := strings.ToLower(rawSys)
 	arch := strings.ToLower(rawArch)
 	goos, goarch, ok := platformPair(sys, arch)
@@ -106,16 +217,17 @@ func BinaryPath(p Platform) string {
 
 // EnsureBinary returns the remote path, cross-building and uploading a static
 // binary when the remote copy is missing or carries a different version.
-func EnsureBinary(ctx context.Context, o Options, target string, p Platform) (string, error) {
+func EnsureBinary(ctx context.Context, o Options, target, port string, p Platform) (string, error) {
 	normalize(&o)
 	remote := BinaryPath(p)
 	sshBin := tool(o, "ssh")
 	check := "test -x " + shellQuote(remote) + " && " + shellQuote(remote) + " -v"
-	if out, err := o.Runner(ctx, nil, "", sshBin, target, check); err == nil {
+	if out, err := o.Runner(ctx, nil, "", sshBin, sshArgs(port, target, check)...); err == nil {
 		if strings.TrimPrefix(strings.TrimSpace(out), "dmed ") == o.Version {
 			return remote, nil
 		}
 	}
+	fmt.Fprintf(o.Err, "dmed ssh: installing dmed %s for %s/%s on %s...\n", o.Version, p.GOOS, p.GOARCH, target)
 
 	root := o.ModuleRoot
 	if root == "" {
@@ -136,15 +248,13 @@ func EnsureBinary(ctx context.Context, o Options, target string, p Platform) (st
 		"-ldflags", "-s -w -X main.version="+o.Version, "-o", local, "."); err != nil {
 		return "", fmt.Errorf("build %s/%s: %w", p.GOOS, p.GOARCH, err)
 	}
-	if _, err := o.Runner(ctx, nil, "", sshBin, target,
-		"mkdir -p "+shellQuote(path.Dir(remote))); err != nil {
+	if _, err := o.Runner(ctx, nil, "", sshBin, sshArgs(port, target, "mkdir -p "+shellQuote(path.Dir(remote)))...); err != nil {
 		return "", fmt.Errorf("create remote bin directory: %w", err)
 	}
-	if _, err := o.Runner(ctx, nil, "", tool(o, "scp"), local, target+":"+shellQuote(remote)); err != nil {
+	if _, err := o.Runner(ctx, nil, "", tool(o, "scp"), scpArgs(port, local, target+":"+shellQuote(remote))...); err != nil {
 		return "", fmt.Errorf("upload %s: %w", remote, err)
 	}
-	if _, err := o.Runner(ctx, nil, "", sshBin, target,
-		"chmod 0755 "+shellQuote(remote)); err != nil {
+	if _, err := o.Runner(ctx, nil, "", sshBin, sshArgs(port, target, "chmod 0755 "+shellQuote(remote))...); err != nil {
 		return "", fmt.Errorf("make %s executable: %w", remote, err)
 	}
 	return remote, nil
@@ -153,21 +263,21 @@ func EnsureBinary(ctx context.Context, o Options, target string, p Platform) (st
 // Launch attaches the remote editor to the caller's TTY. The session payload
 // and every remote argument are single-quoted; the target itself stays a
 // separate argv to ssh so a host name is never parsed by a shell.
-func Launch(ctx context.Context, o Options, target, binary, payload string, editorArgs []string) error {
+func Launch(ctx context.Context, o Options, target, port, binary, payload string, editorArgs []string) error {
 	normalize(&o)
 	remote := "env DMED_SESSION_CONFIG=" + shellQuote(payload) +
 		" DMED_REMOTE_SESSION=1 " + shellQuote(binary)
 	for _, arg := range editorArgs {
 		remote += " " + shellQuote(arg)
 	}
-	return o.Attacher(ctx, tool(o, "ssh"), "-t", target, remote)
+	return o.Attacher(ctx, tool(o, "ssh"), sshArgs(port, target, remote, "-t")...)
 }
 
 // Run is the whole subcommand: load the caller's config, detect, ensure the
 // binary and attach. Both ssh and scp are checked before any side effect.
 func Run(ctx context.Context, o Options, args []string) error {
 	normalize(&o)
-	target, editorArgs, err := ParseArgs(args)
+	target, port, editorArgs, err := ParseArgs(args)
 	if err != nil {
 		return err
 	}
@@ -184,16 +294,17 @@ func Run(ctx context.Context, o Options, args []string) error {
 	if err != nil {
 		return fmt.Errorf("encode session config: %w", err)
 	}
-	platform, err := Detect(ctx, o, target)
+	fmt.Fprintf(o.Err, "dmed ssh: connecting to %s...\n", target)
+	platform, err := Detect(ctx, o, target, port)
 	if err != nil {
 		return err
 	}
-	binary, err := EnsureBinary(ctx, o, target, platform)
+	binary, err := EnsureBinary(ctx, o, target, port, platform)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(o.Out, "dmed ssh: %s/%s -> %s\n", platform.GOOS, platform.GOARCH, target)
-	return Launch(ctx, o, target, binary, payload, editorArgs)
+	return Launch(ctx, o, target, port, binary, payload, editorArgs)
 }
 
 func normalize(o *Options) {
@@ -225,8 +336,12 @@ func defaultRunner(ctx context.Context, env []string, dir, name string, args ...
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	var stdout, stderr bytes.Buffer
+	cmd.Stdin = os.Stdin
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	// Let ssh/scp prompt on the terminal (password/host key) instead of hanging
+	// with a captured stderr pipe; tee stderr so it stays visible live and is
+	// also available for error messages.
+	cmd.Stderr = io.MultiWriter(&stderr, os.Stderr)
 	err := cmd.Run()
 	if err != nil && stderr.Len() > 0 {
 		return stdout.String(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
@@ -247,6 +362,31 @@ func tool(o Options, name string) string {
 		return p
 	}
 	return name
+}
+
+// sshArgs builds argv for ssh. Extra flags (like "-t") are placed before the
+// target. The remote command, when non-empty, is the final argument.
+func sshArgs(port, target, remoteCmd string, flags ...string) []string {
+	args := make([]string, 0, 4+len(flags))
+	args = append(args, flags...)
+	if port != "" {
+		args = append(args, "-p", port)
+	}
+	args = append(args, target)
+	if remoteCmd != "" {
+		args = append(args, remoteCmd)
+	}
+	return args
+}
+
+// scpArgs builds argv for scp. scp uses -P (capital) for port.
+func scpArgs(port string, parts ...string) []string {
+	args := make([]string, 0, 2+len(parts))
+	if port != "" {
+		args = append(args, "-P", port)
+	}
+	args = append(args, parts...)
+	return args
 }
 
 func findModuleRoot() (string, error) {

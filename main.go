@@ -169,7 +169,7 @@ func main() {
 func printHelp(out io.Writer) {
 	fmt.Fprintln(out, "usage: dmed [dir | files...]")
 	fmt.Fprintln(out, "       dmed file:line[:col]  open straight at a place a log or test row named")
-	fmt.Fprintln(out, "       dmed ssh user@host [dir | files...]  attach a remote editor to this terminal")
+	fmt.Fprintln(out, "       dmed ssh [-p port] user@host [dir | files...]  attach a remote editor to this terminal")
 	fmt.Fprintln(out, "       dmed setup-ai     interactive AI provider setup (writes ~/.dmed.conf)")
 	fmt.Fprintln(out, "       dmed update       check GitHub for a newer release and install it")
 	fmt.Fprintln(out, "       dmed --dump-keys  print the key cheat sheet the editor shows (md|roff|actions)")

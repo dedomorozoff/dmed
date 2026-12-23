@@ -28,13 +28,33 @@ func fakeLookPath(missing ...string) func(string) (string, error) {
 }
 
 func TestParseArgs(t *testing.T) {
-	target, rest, err := ParseArgs([]string{"user@host", "src", "a.go:12"})
-	if err != nil || target != "user@host" || strings.Join(rest, ",") != "src,a.go:12" {
-		t.Fatalf("parse = %q %q %v", target, rest, err)
+	target, port, rest, err := ParseArgs([]string{"user@host", "src", "a.go:12"})
+	if err != nil || target != "user@host" || port != "" || strings.Join(rest, ",") != "src,a.go:12" {
+		t.Fatalf("parse = %q %q %q %v", target, port, rest, err)
 	}
-	for _, args := range [][]string{nil, {""}, {"-t", "host"}, {"user host"}} {
-		if _, _, err := ParseArgs(args); err == nil {
+	for _, args := range [][]string{nil, {""}, {"user host"}, {"-p"}, {"-p", "abc", "host"}, {"-p", "0", "host"}, {"-p", "70000", "host"}, {"-z", "host"}} {
+		if _, _, _, err := ParseArgs(args); err == nil {
 			t.Fatalf("accepted a bad ssh target: %q", args)
+		}
+	}
+}
+
+func TestParseArgsPort(t *testing.T) {
+	cases := []struct {
+		args []string
+		host string
+		port string
+		rest string
+	}{
+		{[]string{"-p", "2222", "user@host", "src"}, "user@host", "2222", "src"},
+		{[]string{"-p2222", "user@host"}, "user@host", "2222", ""},
+		{[]string{"-p", "22", "user@host"}, "user@host", "22", ""},
+		{[]string{"--", "user@host"}, "user@host", "", ""},
+	}
+	for _, tc := range cases {
+		target, port, rest, err := ParseArgs(tc.args)
+		if err != nil || target != tc.host || port != tc.port || strings.Join(rest, ",") != tc.rest {
+			t.Fatalf("parse %q = %q %q %q %v", tc.args, target, port, rest, err)
 		}
 	}
 }
@@ -48,7 +68,7 @@ func TestDetectMapsRemotePlatform(t *testing.T) {
 			return "/home/alex\nLinux\nx86_64\n", nil
 		},
 	}
-	got, err := Detect(context.Background(), o, "user@host")
+	got, err := Detect(context.Background(), o, "user@host", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +79,25 @@ func TestDetectMapsRemotePlatform(t *testing.T) {
 	if len(calls) != 1 || calls[0].name != "ssh" || calls[0].args[0] != "user@host" {
 		t.Fatalf("ssh call = %+v", calls)
 	}
-	if len(calls[0].args) < 2 || calls[0].args[1] != `printf '%s\n' "$HOME"; uname -s; uname -m` {
+	if len(calls[0].args) < 2 || !strings.Contains(calls[0].args[len(calls[0].args)-1], "uname -s") {
 		t.Fatalf("detect command = %q", calls[0].args)
+	}
+}
+
+func TestDetectPassesPort(t *testing.T) {
+	var calls []call
+	o := Options{
+		LookPath: fakeLookPath(),
+		Runner: func(_ context.Context, _ []string, _ string, name string, args ...string) (string, error) {
+			calls = append(calls, call{name: name, args: args})
+			return "/home/alex\nLinux\nx86_64\n", nil
+		},
+	}
+	if _, err := Detect(context.Background(), o, "user@host", "2222"); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || !hasArg(calls[0].args, "-p") || !hasArg(calls[0].args, "2222") {
+		t.Fatalf("ssh call = %+v", calls)
 	}
 }
 
@@ -71,7 +108,7 @@ func TestDetectRefusesUnknownPlatform(t *testing.T) {
 			return "/home/alex\nPlan9\nmips\n", nil
 		},
 	}
-	if _, err := Detect(context.Background(), o, "host"); err == nil || !strings.Contains(err.Error(), "Plan9 mips") {
+	if _, err := Detect(context.Background(), o, "host", ""); err == nil || !strings.Contains(err.Error(), "Plan9 mips") {
 		t.Fatalf("error = %v, want the raw uname answer", err)
 	}
 }
@@ -99,7 +136,7 @@ func TestEnsureBinaryKeepsMatchingVersion(t *testing.T) {
 		},
 	}
 	p := Platform{GOOS: "linux", GOARCH: "amd64", Home: "/home/alex"}
-	got, err := EnsureBinary(context.Background(), o, "user@host", p)
+	got, err := EnsureBinary(context.Background(), o, "user@host", "", p)
 	if err != nil || got != BinaryPath(p) {
 		t.Fatalf("path = %q err=%v", got, err)
 	}
@@ -124,7 +161,7 @@ func TestEnsureBinaryUploadsStaticBuild(t *testing.T) {
 		},
 	}
 	p := Platform{GOOS: "linux", GOARCH: "arm64", Home: "/home/alex"}
-	got, err := EnsureBinary(context.Background(), o, "user@host", p)
+	got, err := EnsureBinary(context.Background(), o, "user@host", "", p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +191,45 @@ func TestEnsureBinaryUploadsStaticBuild(t *testing.T) {
 	}
 }
 
+func TestEnsureBinaryPassesPortToSSHAndSCP(t *testing.T) {
+	root := t.TempDir()
+	var calls []call
+	o := Options{
+		Version:    "0.11.1",
+		ModuleRoot: root,
+		LookPath:   fakeLookPath(),
+		Runner: func(_ context.Context, _ []string, _ string, name string, args ...string) (string, error) {
+			calls = append(calls, call{name: name, args: args})
+			if name == "ssh" && strings.Contains(args[len(args)-1], "test -x") {
+				return "dmed 0.11.0\n", nil
+			}
+			return "", nil
+		},
+	}
+	p := Platform{GOOS: "linux", GOARCH: "amd64", Home: "/home/alex"}
+	if _, err := EnsureBinary(context.Background(), o, "user@host", "2222", p); err != nil {
+		t.Fatal(err)
+	}
+	var sawSSHPort, sawSCPPort bool
+	for _, c := range calls {
+		switch c.name {
+		case "ssh":
+			if !hasArg(c.args, "-p") || !hasArg(c.args, "2222") {
+				t.Fatalf("ssh call missing port: %+v", c)
+			}
+			sawSSHPort = true
+		case "scp":
+			if !hasArg(c.args, "-P") || !hasArg(c.args, "2222") {
+				t.Fatalf("scp call missing port: %+v", c)
+			}
+			sawSCPPort = true
+		}
+	}
+	if !sawSSHPort || !sawSCPPort {
+		t.Fatalf("missing ssh/scp calls: %+v", calls)
+	}
+}
+
 func TestLaunchQuotesPayloadAndEditorArgs(t *testing.T) {
 	var got call
 	o := Options{
@@ -164,7 +240,7 @@ func TestLaunchQuotesPayloadAndEditorArgs(t *testing.T) {
 		},
 	}
 	binary := "/home/alex/.dmed/bin/dmed-linux-amd64"
-	if err := Launch(context.Background(), o, "user@host", binary, "carried payload", []string{"my file", "it's here"}); err != nil {
+	if err := Launch(context.Background(), o, "user@host", "", binary, "carried payload", []string{"my file", "it's here"}); err != nil {
 		t.Fatal(err)
 	}
 	if got.name != "ssh" || len(got.args) != 3 || got.args[0] != "-t" || got.args[1] != "user@host" {
@@ -181,6 +257,27 @@ func TestLaunchQuotesPayloadAndEditorArgs(t *testing.T) {
 		if !strings.Contains(remote, want) {
 			t.Fatalf("remote command %q lacks %q", remote, want)
 		}
+	}
+}
+
+func TestLaunchPassesPort(t *testing.T) {
+	var got call
+	o := Options{
+		LookPath: fakeLookPath(),
+		Attacher: func(_ context.Context, name string, args ...string) error {
+			got = call{name: name, args: args}
+			return nil
+		},
+	}
+	if err := Launch(context.Background(), o, "user@host", "2222", "/bin/dmed", "p", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got.name != "ssh" {
+		t.Fatalf("launch = %+v", got)
+	}
+	// Expect: -t -p 2222 user@host <remote>
+	if len(got.args) != 5 || got.args[0] != "-t" || got.args[1] != "-p" || got.args[2] != "2222" || got.args[3] != "user@host" {
+		t.Fatalf("launch args = %q", got.args)
 	}
 }
 
