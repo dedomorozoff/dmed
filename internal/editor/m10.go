@@ -285,12 +285,13 @@ func (m *Model) handleRefs(s string, _ tea.KeyPressMsg) tea.Cmd {
 			loc := m.refs[i]
 			m.refsOpen = false
 			m.pushJump()
-			m.focusOrOpen(loc.Path)
+			cmd := m.focusOrOpen(loc.Path)
 			if t := m.cur(); t != nil {
 				t.buf.SetCursor(loc.Line, loc.Col)
 				t.buf.Deselect()
 			}
 			m.clampScroll()
+			return cmd
 		}
 	}
 	return nil

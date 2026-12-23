@@ -88,7 +88,7 @@ func (m *Model) openLogFile(raw string) tea.Cmd {
 	m.logKind = logSourceFile
 	m.logPath = normalizePath(m.baseDir(), path)
 	m.logFollow = false
-	m.viewerTab(m.logPath)
+	m.viewerTab(m.logPath, viewerLog)
 	m.msg = m.t("msg.log_opened", filepath.Base(m.logPath))
 	return m.startLogSession()
 }

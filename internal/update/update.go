@@ -5,6 +5,7 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -148,6 +149,71 @@ func DefaultCacheFile() string {
 	return filepath.Join(home, ".dmed", "update_cache.json")
 }
 
+// ErrNoAsset reports that the latest release carries no binary for the
+// requested platform. Check treats it as "no update"; `dmed ssh` surfaces it.
+var ErrNoAsset = errors.New("release has no binary for platform")
+
+// Latest returns the latest GitHub release that ships a binary for opts.GOOS /
+// opts.GOARCH, regardless of the local version. It is the source for both Check
+// (which adds the version comparison and cache) and `dmed ssh`, which needs the
+// release binary for a remote platform even when the local build is "dev".
+func Latest(ctx context.Context, opts CheckOptions) (*Release, error) {
+	if opts.GOOS == "" {
+		opts.GOOS = runtime.GOOS
+	}
+	if opts.GOARCH == "" {
+		opts.GOARCH = runtime.GOARCH
+	}
+	if opts.Endpoint == "" {
+		if env := os.Getenv("DMED_UPDATE_URL"); env != "" {
+			opts.Endpoint = env
+		} else {
+			opts.Endpoint = DefaultAPIEndpoint
+		}
+	}
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = &http.Client{Timeout: 10 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, opts.Endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create update request: %w", err)
+	}
+	req.Header.Set("User-Agent", fmt.Sprintf("dmed/%s (%s; %s)", opts.CurrentVersion, opts.GOOS, opts.GOARCH))
+	req.Header.Set("Accept", "application/vnd.github.v3+json")
+
+	resp, err := opts.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("check for updates: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
+	}
+
+	var ghRel githubRelease
+	if err := json.NewDecoder(resp.Body).Decode(&ghRel); err != nil {
+		return nil, fmt.Errorf("decode release json: %w", err)
+	}
+
+	targetAsset := ExpectedAssetName(opts.GOOS, opts.GOARCH)
+	for i := range ghRel.Assets {
+		if ghRel.Assets[i].Name != targetAsset {
+			continue
+		}
+		return &Release{
+			Tag:         ghRel.TagName,
+			Version:     CleanVersion(ghRel.TagName),
+			PublishedAt: ghRel.PublishedAt,
+			HTMLURL:     ghRel.HTMLURL,
+			AssetURL:    ghRel.Assets[i].BrowserDownloadURL,
+			AssetName:   ghRel.Assets[i].Name,
+			AssetSize:   ghRel.Assets[i].Size,
+		}, nil
+	}
+	return nil, fmt.Errorf("%w: %s has no binary for %s/%s", ErrNoAsset, ghRel.TagName, opts.GOOS, opts.GOARCH)
+}
+
 // Check checks GitHub Releases for a newer version of dmed.
 // If force is false and the cache is recent (< 24 hours), it returns cached results.
 // Returns nil, nil if already up to date.
@@ -185,50 +251,11 @@ func Check(opts CheckOptions) (*Release, error) {
 	}
 
 	// 2. Fetch from GitHub API
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, opts.Endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create update request: %w", err)
-	}
-	req.Header.Set("User-Agent", fmt.Sprintf("dmed/%s (%s; %s)", opts.CurrentVersion, opts.GOOS, opts.GOARCH))
-	req.Header.Set("Accept", "application/vnd.github.v3+json")
-
-	resp, err := opts.HTTPClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("check for updates: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub API returned HTTP %d", resp.StatusCode)
-	}
-
-	var ghRel githubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&ghRel); err != nil {
-		return nil, fmt.Errorf("decode release json: %w", err)
-	}
-
-	relVersion := CleanVersion(ghRel.TagName)
-	targetAsset := ExpectedAssetName(opts.GOOS, opts.GOARCH)
-
-	var matchedAsset *githubAsset
-	for i := range ghRel.Assets {
-		if ghRel.Assets[i].Name == targetAsset {
-			matchedAsset = &ghRel.Assets[i]
-			break
-		}
-	}
-
-	var foundRelease *Release
-	if matchedAsset != nil {
-		foundRelease = &Release{
-			Tag:         ghRel.TagName,
-			Version:     relVersion,
-			PublishedAt: ghRel.PublishedAt,
-			HTMLURL:     ghRel.HTMLURL,
-			AssetURL:    matchedAsset.BrowserDownloadURL,
-			AssetName:   matchedAsset.Name,
-			AssetSize:   matchedAsset.Size,
-		}
+	foundRelease, err := Latest(context.Background(), opts)
+	if errors.Is(err, ErrNoAsset) {
+		foundRelease = nil
+	} else if err != nil {
+		return nil, err
 	}
 
 	// 3. Write cache

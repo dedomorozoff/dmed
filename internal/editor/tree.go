@@ -254,8 +254,9 @@ func (m *Model) handleTree(s string, msg tea.KeyPressMsg) tea.Cmd {
 			m.rebuildTree()
 		} else {
 			// Open file and return focus to editor (tree stays open)
-			m.focusOrOpen(e.rel)
+			cmd := m.focusOrOpen(e.rel)
 			m.treeFocus = false
+			return cmd
 		}
 	case "tree.expand":
 		if m.treeSel >= len(m.treeRows) {
@@ -267,7 +268,7 @@ func (m *Model) handleTree(s string, msg tea.KeyPressMsg) tea.Cmd {
 			m.rebuildTree()
 		} else {
 			// Preview: open but keep tree focused
-			m.focusOrOpen(e.rel)
+			return m.focusOrOpen(e.rel)
 		}
 	case "tree.collapse":
 		if m.treeSel >= len(m.treeRows) {

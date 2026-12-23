@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -632,24 +634,36 @@ func capCommandOutput(s string) string {
 	return s[:limit] + fmt.Sprintf("\n… (%d more chars)", len(s)-limit)
 }
 
-// isPlausibleText reports whether a file is likely readable text; binary files
-// (and compiled build artifacts) are skipped when auto-opening tabs.
-func isPlausibleText(path string) bool {
+// plausibleText reports whether a file is likely readable text, returning the
+// underlying error when the file could not be opened or read. A caller showing
+// a status line uses that error so an unreadable file is reported as "permission
+// denied" instead of being mistaken for a binary.
+func plausibleText(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer f.Close()
 	buf := make([]byte, 1024)
-	n, _ := f.Read(buf)
+	n, err := f.Read(buf)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
+	}
 	if n == 0 {
-		return true // empty file (e.g. freshly created) is fine to open
+		return true, nil // empty file (e.g. freshly created) is fine to open
 	}
 	// UTF-16 (with BOM) is text even though it contains NUL bytes.
 	if n >= 2 && ((buf[0] == 0xFF && buf[1] == 0xFE) || (buf[0] == 0xFE && buf[1] == 0xFF)) {
-		return true
+		return true, nil
 	}
-	return bytes.IndexByte(buf[:n], 0) == -1
+	return bytes.IndexByte(buf[:n], 0) == -1, nil
+}
+
+// isPlausibleText reports whether a file is likely readable text; binary files
+// (and compiled build artifacts) are skipped when auto-opening tabs.
+func isPlausibleText(path string) bool {
+	ok, _ := plausibleText(path)
+	return ok
 }
 
 // fileState captures the size and modification time of a file, used to detect

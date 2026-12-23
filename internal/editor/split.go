@@ -55,9 +55,9 @@ func (m Model) activeTabIndex() int { return m.panes[m.activePane].tabIdx }
 
 func (m *Model) curPane() *pane { return &m.panes[m.activePane] }
 
-func (m *Model) setActiveTab(idx int) {
+func (m *Model) setActiveTab(idx int) tea.Cmd {
 	if idx < 0 || idx >= len(m.tabs) {
-		return
+		return nil
 	}
 	// The parameter list belongs to the call in the tab that asked for it; a
 	// focus change is not a keystroke, so nothing else would clear it.
@@ -68,7 +68,7 @@ func (m *Model) setActiveTab(idx int) {
 		c.recentWalk, c.recentIdx = nil, 0
 	}
 	c.tabIdx = idx
-	m.syncViewerToActiveTab()
+	return m.syncViewerToActiveTab()
 }
 
 // setPaneTabQuiet is the MRU walk's own focus step: it moves the pane and leaves
@@ -76,12 +76,12 @@ func (m *Model) setActiveTab(idx int) {
 // the list under itself, and N presses would ping-pong between two tabs instead of
 // reaching the N-th most recent one. Any other focus change goes through
 // setActiveTab, which records and restarts the cycle.
-func (m *Model) setPaneTabQuiet(idx int) {
+func (m *Model) setPaneTabQuiet(idx int) tea.Cmd {
 	if idx < 0 || idx >= len(m.tabs) {
-		return
+		return nil
 	}
 	m.curPane().tabIdx = idx
-	m.syncViewerToActiveTab()
+	return m.syncViewerToActiveTab()
 }
 
 // recordRecent puts idx at the front of the recency list, dropping the older copy
@@ -156,9 +156,9 @@ func (m Model) paneContentHeight(paneIdx int) int {
 	return h
 }
 
-func (m *Model) splitVert() {
+func (m *Model) splitVert() tea.Cmd {
 	if m.layout != splitNone {
-		return
+		return nil
 	}
 	// Find a different tab for the new pane
 	newTabIdx := m.findOtherTabIdx()
@@ -166,11 +166,12 @@ func (m *Model) splitVert() {
 	m.layout = splitVert
 	m.activePane = 1
 	m.msg = "split vertical"
+	return m.syncViewerToActiveTab()
 }
 
-func (m *Model) splitHoriz() {
+func (m *Model) splitHoriz() tea.Cmd {
 	if m.layout != splitNone {
-		return
+		return nil
 	}
 	// Find a different tab for the new pane
 	newTabIdx := m.findOtherTabIdx()
@@ -178,6 +179,7 @@ func (m *Model) splitHoriz() {
 	m.layout = splitHoriz
 	m.activePane = 1
 	m.msg = "split horizontal"
+	return m.syncViewerToActiveTab()
 }
 
 func (m *Model) findOtherTabIdx() int {
@@ -193,32 +195,31 @@ func (m *Model) findOtherTabIdx() int {
 	return cur - 1
 }
 
-func (m *Model) focusOtherPane() {
+func (m *Model) focusOtherPane() tea.Cmd {
 	if m.layout == splitNone {
-		return
+		return nil
 	}
 	m.activePane = 1 - m.activePane
 	m.msg = ""
+	return m.syncViewerToActiveTab()
 }
 
 // toggleSplitVert opens a vertical split, or collapses the current split when
 // one is already open.
-func (m *Model) toggleSplitVert() {
+func (m *Model) toggleSplitVert() tea.Cmd {
 	if m.layout != splitNone {
-		m.closePane()
-		return
+		return m.closePane()
 	}
-	m.splitVert()
+	return m.splitVert()
 }
 
 // toggleSplitHoriz opens a horizontal split, or collapses the current split
 // when one is already open.
-func (m *Model) toggleSplitHoriz() {
+func (m *Model) toggleSplitHoriz() tea.Cmd {
 	if m.layout != splitNone {
-		m.closePane()
-		return
+		return m.closePane()
 	}
-	m.splitHoriz()
+	return m.splitHoriz()
 }
 
 func (m *Model) closePane() tea.Cmd {
@@ -230,7 +231,7 @@ func (m *Model) closePane() tea.Cmd {
 	m.activePane = 0
 	m.layout = splitNone
 	m.msg = ""
-	return nil
+	return m.syncViewerToActiveTab()
 }
 
 func (m *Model) fixPaneTabsAfterClose(closedIdx int) {

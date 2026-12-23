@@ -1324,13 +1324,13 @@ func (m *Model) handleDapFollowMsg() tea.Cmd {
 		return nil
 	}
 	m.pushJump()
-	m.focusOrOpen(m.dapCurPath)
+	cmd := m.focusOrOpen(m.dapCurPath)
 	if t := m.cur(); t != nil {
 		t.buf.SetCursor(m.dapCurLine-1, 0)
 		t.buf.Deselect()
 		m.clampScroll()
 	}
-	return nil
+	return cmd
 }
 
 // applyDapBPSyncs merges adapter breakpoint verifications into the gutter map

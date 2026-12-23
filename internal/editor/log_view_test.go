@@ -214,3 +214,60 @@ func TestLogViewerDropsStaleUpdate(t *testing.T) {
 		t.Fatalf("a stale wake replaced the current rows: %+v", m.logRows)
 	}
 }
+
+// A log file has a tab like every other open file, and returning to that tab
+// reopens the log viewer it was opened with. A .jsonl extension alone would
+// send the generic viewer sync to the table grid — the log viewer is a
+// different question about the same bytes, so the tab remembers its kind.
+func TestLogViewerTabReopensLogNotTable(t *testing.T) {
+	dir := t.TempDir()
+	writeTemp(t, dir, "app.jsonl", strings.Join([]string{
+		`{"MESSAGE":"disk full","PRIORITY":"3"}`,
+		`{"MESSAGE":"all good","PRIORITY":"6"}`,
+	}, "\n")+"\n")
+	writeTemp(t, dir, "note.txt", "hello\n")
+
+	m := New(dir)
+	m.width, m.height = 100, 12
+	m.openPath("note.txt")
+	textIdx := m.activeTabIndex()
+	if m.tabs[textIdx].viewer != viewerNone {
+		t.Fatalf("text tab viewer = %v", m.tabs[textIdx].viewer)
+	}
+
+	_ = paletteLogCommand(t, &m, "log_file")
+	m = logType(m, "app.jsonl")
+	m, cmd := logEnter(m)
+	m = logApply(m, cmd)
+	defer m.closeLog()
+
+	if len(m.tabs) != 3 {
+		t.Fatalf("opening a log file left %d tabs, want 3", len(m.tabs))
+	}
+	logIdx := m.activeTabIndex()
+	if m.tabs[logIdx].path != normalizePath(m.baseDir(), "app.jsonl") || m.tabs[logIdx].viewer != viewerLog {
+		t.Fatalf("log tab = %+v", m.tabs[logIdx])
+	}
+
+	if cmd := m.setActiveTab(textIdx); cmd != nil {
+		t.Fatal("leaving the log tab returned a log command")
+	}
+	if m.logOpen || m.logSess != nil {
+		t.Fatal("the log viewer stayed open over another file")
+	}
+
+	cmd = m.setActiveTab(logIdx)
+	if !m.logOpen || m.tblOpen {
+		t.Fatalf("returning to the log tab opened the wrong viewer: logOpen=%v tblOpen=%v", m.logOpen, m.tblOpen)
+	}
+	if m.logPath != normalizePath(m.baseDir(), "app.jsonl") {
+		t.Fatalf("logPath = %q", m.logPath)
+	}
+	if cmd == nil {
+		t.Fatal("reopening the log tab did not arm the log wake")
+	}
+	m = logApply(m, cmd)
+	if got := len(m.logRows); got != 2 {
+		t.Fatalf("reopened log viewer shows %d rows, want 2", got)
+	}
+}

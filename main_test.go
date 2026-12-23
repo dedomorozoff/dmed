@@ -20,7 +20,7 @@ func TestWin32InputAllowed(t *testing.T) {
 func TestHelpMentionsSSH(t *testing.T) {
 	var out bytes.Buffer
 	printHelp(&out)
-	if !strings.Contains(out.String(), "dmed ssh user@host [dir | files...]") {
+	if !strings.Contains(out.String(), "dmed ssh [-p port] user@host [dir | files...]") {
 		t.Fatalf("help does not mention dmed ssh:\n%s", out.String())
 	}
 }

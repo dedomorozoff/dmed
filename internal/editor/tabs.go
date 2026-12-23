@@ -41,17 +41,20 @@ func (m *Model) closeFileViewers() {
 // viewerTab gives a file opened in a full-screen viewer a real tab. The
 // buffer stays empty: the viewer paints the file, but the tab is how a human
 // finds it again, closes it, cycles back to it and sees it in a restored
-// session. A tab with the same path is focused instead of duplicated.
-func (m *Model) viewerTab(path string) {
+// session. A tab with the same path is focused instead of duplicated, and the
+// kind records which viewer paints it so returning reopens that viewer rather
+// than whichever one the extension happens to suggest.
+func (m *Model) viewerTab(path string, kind viewerKind) {
 	for i := range m.tabs {
 		if m.tabs[i].path == path {
+			m.tabs[i].viewer = kind
 			m.openingViewerTab = true
 			m.setActiveTab(i)
 			m.openingViewerTab = false
 			return
 		}
 	}
-	m.tabs = append(m.tabs, tab{path: path, buf: buffer.New(), lineEnding: "lf", encoding: "utf-8"})
+	m.tabs = append(m.tabs, tab{path: path, buf: buffer.New(), lineEnding: "lf", encoding: "utf-8", viewer: kind})
 	if len(m.panes) > 0 {
 		m.openingViewerTab = true
 		m.setActiveTab(len(m.tabs) - 1)
@@ -63,14 +66,16 @@ func (m *Model) viewerTab(path string) {
 // the editor is showing. A viewer is closed when the active tab moves to a
 // different path and reopened when the tab comes back; a message a close
 // helper wants to print is suppressed, because a focus change is not an event
-// the human asked to be told about.
-func (m *Model) syncViewerToActiveTab() {
+// the human asked to be told about. It returns the command a reopened log
+// session needs to wake on new rows, so callers that can return a command do.
+func (m *Model) syncViewerToActiveTab() tea.Cmd {
 	if m.openingViewerTab {
-		return
+		return nil
 	}
 	path := ""
+	kind := viewerNone
 	if t := m.cur(); t != nil {
-		path = t.path
+		path, kind = t.path, t.viewer
 	}
 	keep := m.msg
 	defer func() { m.msg = keep }()
@@ -91,24 +96,27 @@ func (m *Model) syncViewerToActiveTab() {
 		m.closeHex()
 	}
 	if path == "" || m.diffViewOpen || m.logOpen || m.sqlOpen || m.tblOpen || m.hexOpen {
-		return
+		return nil
 	}
-	// The tab is back: reopen the viewer the file was opened with. A failed
-	// attempt is silent, so a file that stopped being a table just shows its
-	// empty tab instead of a status line nobody asked for.
-	if _, ok := tableview.Detect(path); ok {
-		if err := m.tryOpenTable(path); err == nil {
-			return
-		}
-	}
-	if sqlitePathCandidate(path) {
-		if err := m.tryOpenSQLite(path); err == nil {
-			return
-		}
-	}
-	if !looksLikeImage(path) && !isPlausibleText(path) {
+	// The tab is back: reopen the viewer it was opened with. A failed attempt
+	// is silent, so a file that stopped being a table just shows its empty tab
+	// instead of a status line nobody asked for.
+	switch kind {
+	case viewerTable:
+		_ = m.tryOpenTable(path)
+	case viewerSQLite:
+		_ = m.tryOpenSQLite(path)
+	case viewerHex:
 		_ = m.tryOpenHex(path)
+	case viewerLog:
+		m.logKind = logSourceFile
+		m.logPath = path
+		m.logFollow = false
+		m.logInput = logInputNone
+		m.logErr = ""
+		return m.startLogSession()
 	}
+	return nil
 }
 
 func (m *Model) openPath(rawPath string) {
@@ -120,7 +128,7 @@ func (m *Model) openPath(rawPath string) {
 	// left on the status line.
 	if _, ok := tableview.Detect(path); ok {
 		if err := m.tryOpenTable(path); err == nil {
-			m.viewerTab(path)
+			m.viewerTab(path, viewerTable)
 			m.msg = m.t("msg.table_opened", filepath.Base(path))
 			return
 		} else if _, statErr := os.Stat(path); statErr == nil {
@@ -132,12 +140,19 @@ func (m *Model) openPath(rawPath string) {
 	// dedicated open paths below.
 	if !looksLikeImage(path) && !sqlitePathCandidate(path) {
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-			if !isPlausibleText(path) {
+			ok, textErr := plausibleText(path)
+			if textErr != nil {
+				// An unreadable file is not a binary: say why it could not be
+				// opened instead of sending the human to the hex grid.
+				m.msg = m.t("msg.open_failed", textErr.Error())
+				return
+			}
+			if !ok {
 				// A blob is not "unsupported" any more: the byte grid is the
 				// honest way to look at it. ReadAt keeps that cheap even for
 				// a file far larger than memory.
 				if hexErr := m.tryOpenHex(path); hexErr == nil {
-					m.viewerTab(path)
+					m.viewerTab(path, viewerHex)
 					m.msg = m.t("msg.hex_opened", filepath.Base(path))
 					return
 				}
@@ -148,7 +163,7 @@ func (m *Model) openPath(rawPath string) {
 	}
 	if sqlitePathCandidate(path) {
 		if err := m.tryOpenSQLite(path); err == nil {
-			m.viewerTab(path)
+			m.viewerTab(path, viewerSQLite)
 			m.msg = m.t("msg.sqlite_opened", filepath.Base(path))
 			return
 		}
@@ -215,17 +230,17 @@ func (m *Model) openPath(rawPath string) {
 	}
 }
 
-func (m *Model) switchTab(d int) {
+func (m *Model) switchTab(d int) tea.Cmd {
 	n := len(m.tabs)
 	if n == 0 {
-		return
+		return nil
 	}
 	idx := m.activeTabIndex()
-	m.setActiveTab(((idx+d)%n + n) % n)
+	return m.setActiveTab(((idx+d)%n + n) % n)
 }
 
-func (m *Model) jumpTab(n int) {
-	m.setActiveTab(n)
+func (m *Model) jumpTab(n int) tea.Cmd {
+	return m.setActiveTab(n)
 }
 
 // recency is the order the MRU chord cycles: the tab this pane shows, then the
@@ -262,7 +277,7 @@ func (m *Model) recency() []int {
 // would put the tab just left second and send the next press back to it, and
 // recording each step would reorder the history the same way. A focus change by
 // any other route is a real one, so it ends the walk and starts from the front.
-func (m *Model) mruTab() {
+func (m *Model) mruTab() tea.Cmd {
 	c := m.curPane()
 	list := c.recentWalk
 	if list == nil {
@@ -271,12 +286,13 @@ func (m *Model) mruTab() {
 	}
 	if len(list) < 2 {
 		m.msg = m.t("msg.mru_none")
-		return
+		return nil
 	}
 	c.recentIdx = (c.recentIdx + 1) % len(list)
 	c.recentWalk = list
-	m.setPaneTabQuiet(list[c.recentIdx])
+	cmd := m.setPaneTabQuiet(list[c.recentIdx])
 	m.msg = ""
+	return cmd
 }
 
 func (m *Model) closeTab() tea.Cmd {
@@ -301,20 +317,19 @@ func (m *Model) closeTabAt(idx int) tea.Cmd {
 	}
 	m.tabs = append(m.tabs[:idx], m.tabs[idx+1:]...)
 	m.fixPaneTabsAfterClose(idx)
-	m.syncViewerToActiveTab()
-	return nil
+	return m.syncViewerToActiveTab()
 }
 
-func (m *Model) focusOrOpen(rawPath string) {
+func (m *Model) focusOrOpen(rawPath string) tea.Cmd {
 	path := normalizePath(m.baseDir(), rawPath)
 	m.closeFileViewers()
 	for i := range m.tabs {
 		if m.tabs[i].path == path {
-			m.setActiveTab(i)
-			return
+			return m.setActiveTab(i)
 		}
 	}
 	m.openPath(path)
+	return nil
 }
 
 func (m Model) hasDirty() bool {

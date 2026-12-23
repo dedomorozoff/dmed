@@ -339,9 +339,9 @@ func (m *Model) scrollImage(dir int) {
 func (m *Model) handleImageKey(s string) tea.Cmd {
 	switch m.paneCmd("image", s) {
 	case "image.prev-tab":
-		m.switchTab(-1)
+		return m.switchTab(-1)
 	case "image.next-tab":
-		m.switchTab(1)
+		return m.switchTab(1)
 	case "image.save":
 		m.msg = m.t("msg.image_readonly")
 	case "image.prev-hunk":

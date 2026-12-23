@@ -205,9 +205,9 @@ func (m *Model) handleMarkdownKey(s string) tea.Cmd {
 	case "markdown.toggle":
 		m.toggleMarkdownPreview()
 	case "markdown.prev-tab":
-		m.switchTab(-1)
+		return m.switchTab(-1)
 	case "markdown.next-tab":
-		m.switchTab(1)
+		return m.switchTab(1)
 	case "markdown.save":
 		return m.saveActive()
 	case "markdown.up":

@@ -147,7 +147,7 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 				m.hoverTabClose = false
 				return m.closeTabAt(idx)
 			}
-			m.setActiveTab(idx)
+			return m.setActiveTab(idx)
 		}
 		return nil
 	}
@@ -293,7 +293,7 @@ func (m *Model) clickOverlay(y int, dbl bool) (bool, tea.Cmd) {
 				m.finderSel = y - f
 				path := m.finderHits[m.finderSel]
 				m.finderOpen = false
-				m.focusOrOpen(path)
+				return true, m.focusOrOpen(path)
 			}
 			return true, nil
 		}

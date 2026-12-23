@@ -2,7 +2,10 @@ package sshcmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,13 +148,93 @@ func TestEnsureBinaryKeepsMatchingVersion(t *testing.T) {
 	}
 }
 
+func TestEnsureBinaryDownloadsLatestRelease(t *testing.T) {
+	var calls []call
+	var fetched Platform
+	var destContent []byte
+	o := Options{
+		Version:  "dev",
+		LookPath: fakeLookPath(),
+		FetchRelease: func(_ context.Context, _ Options, p Platform, dest string) (string, error) {
+			fetched = p
+			if err := os.WriteFile(dest, []byte("release binary"), 0755); err != nil {
+				return "", err
+			}
+			destContent, _ = os.ReadFile(dest)
+			return "0.12.0", nil
+		},
+		Runner: func(_ context.Context, _ []string, _ string, name string, args ...string) (string, error) {
+			calls = append(calls, call{name: name, args: args})
+			return "", nil
+		},
+	}
+	p := Platform{GOOS: "linux", GOARCH: "amd64", Home: "/home/alex"}
+	got, err := EnsureBinary(context.Background(), o, "user@host", "", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != BinaryPath(p) || fetched != p || string(destContent) != "release binary" {
+		t.Fatalf("path=%q fetched=%+v content=%q", got, fetched, destContent)
+	}
+	for _, c := range calls {
+		if c.name == "go" {
+			t.Fatalf("a downloaded release must not cross-build: %+v", calls)
+		}
+	}
+	var upload *call
+	for i := range calls {
+		if calls[i].name == "scp" {
+			upload = &calls[i]
+		}
+	}
+	// Windows scp.exe treats single quotes as literal filename characters.
+	if upload == nil || len(upload.args) != 2 || upload.args[1] != "user@host:"+BinaryPath(p) {
+		t.Fatalf("upload = %+v", upload)
+	}
+}
+
+func TestFetchReleaseDownloadsMatchingPlatformAsset(t *testing.T) {
+	payload := []byte("fake-linux-arm64-binary")
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/releases/latest") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tag_name": "v0.12.0",
+				"assets": []map[string]any{
+					{"name": "dmed-linux-amd64", "browser_download_url": srv.URL + "/wrong"},
+					{"name": "dmed-linux-arm64", "browser_download_url": srv.URL + "/asset"},
+				},
+			})
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	t.Setenv("DMED_UPDATE_URL", srv.URL+"/releases/latest")
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "dmed-linux-arm64")
+	got, err := fetchRelease(context.Background(), Options{
+		Version:    "dev",
+		HTTPClient: srv.Client(),
+	}, Platform{GOOS: "linux", GOARCH: "arm64"}, dest)
+	if err != nil || got != "0.12.0" {
+		t.Fatalf("version=%q err=%v", got, err)
+	}
+	b, err := os.ReadFile(dest)
+	if err != nil || string(b) != string(payload) {
+		t.Fatalf("binary=%q err=%v", b, err)
+	}
+}
+
 func TestEnsureBinaryUploadsStaticBuild(t *testing.T) {
 	root := t.TempDir()
 	var calls []call
 	o := Options{
-		Version:    "0.11.1",
-		ModuleRoot: root,
-		LookPath:   fakeLookPath(),
+		Version:      "0.11.1",
+		ModuleRoot:   root,
+		LookPath:     fakeLookPath(),
+		FetchRelease: func(context.Context, Options, Platform, string) (string, error) { return "", errors.New("offline") },
 		Runner: func(_ context.Context, env []string, dir, name string, args ...string) (string, error) {
 			calls = append(calls, call{env, dir, name, args})
 			if name == "ssh" && strings.Contains(args[1], "test -x") {
@@ -186,7 +269,7 @@ func TestEnsureBinaryUploadsStaticBuild(t *testing.T) {
 	if !hasArg(build.args, "-ldflags") || !hasArg(build.args, "-o") {
 		t.Fatalf("build args = %q", build.args)
 	}
-	if upload == nil || len(upload.args) != 2 || upload.args[1] != "user@host:'"+BinaryPath(p)+"'" {
+	if upload == nil || len(upload.args) != 2 || upload.args[1] != "user@host:"+BinaryPath(p) {
 		t.Fatalf("upload = %+v", upload)
 	}
 }
@@ -195,9 +278,10 @@ func TestEnsureBinaryPassesPortToSSHAndSCP(t *testing.T) {
 	root := t.TempDir()
 	var calls []call
 	o := Options{
-		Version:    "0.11.1",
-		ModuleRoot: root,
-		LookPath:   fakeLookPath(),
+		Version:      "0.11.1",
+		ModuleRoot:   root,
+		LookPath:     fakeLookPath(),
+		FetchRelease: func(context.Context, Options, Platform, string) (string, error) { return "", errors.New("offline") },
 		Runner: func(_ context.Context, _ []string, _ string, name string, args ...string) (string, error) {
 			calls = append(calls, call{name: name, args: args})
 			if name == "ssh" && strings.Contains(args[len(args)-1], "test -x") {

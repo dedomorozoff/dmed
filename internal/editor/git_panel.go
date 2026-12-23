@@ -762,7 +762,7 @@ func (m *Model) handleGitStatus(s string, msg tea.KeyPressMsg) tea.Cmd {
 		r := m.repoForCur()
 		if r != nil {
 			absPath := filepath.Join(r.Root, filepath.FromSlash(fs.Path))
-			m.focusOrOpen(absPath)
+			return m.focusOrOpen(absPath)
 		}
 	case "d":
 		m.openDiffView()

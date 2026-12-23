@@ -9,13 +9,16 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"dmed/internal/config"
+	"dmed/internal/update"
 )
 
 // Platform is the detected remote pair plus its home directory. The pair is
@@ -28,15 +31,19 @@ type Platform struct {
 
 // Options carries the injected seams. Runner captures output for probes and
 // builds; Attacher inherits the caller's stdio for the interactive editor.
+// FetchRelease downloads the latest GitHub release binary for a platform into
+// dest and returns its version (seam so tests never touch the network).
 type Options struct {
-	Runner     func(ctx context.Context, env []string, dir, name string, args ...string) (string, error)
-	Attacher   func(ctx context.Context, name string, args ...string) error
-	LookPath   func(string) (string, error)
-	Executable func() (string, error)
-	ModuleRoot string
-	Version    string
-	Out        io.Writer
-	Err        io.Writer
+	Runner       func(ctx context.Context, env []string, dir, name string, args ...string) (string, error)
+	Attacher     func(ctx context.Context, name string, args ...string) error
+	LookPath     func(string) (string, error)
+	Executable   func() (string, error)
+	FetchRelease func(ctx context.Context, o Options, p Platform, dest string) (string, error)
+	HTTPClient   *http.Client
+	ModuleRoot   string
+	Version      string
+	Out          io.Writer
+	Err          io.Writer
 }
 
 // ParseArgs separates the ssh target, optional port and the paths the remote
@@ -215,49 +222,114 @@ func BinaryPath(p Platform) string {
 	return path.Join(p.Home, ".dmed", "bin", asset)
 }
 
-// EnsureBinary returns the remote path, cross-building and uploading a static
-// binary when the remote copy is missing or carries a different version.
+// EnsureBinary returns the remote path, uploading a binary when the remote
+// copy is missing or carries a different version. The binary comes from the
+// latest GitHub release for the detected platform; only when the download is
+// unavailable does it fall back to cross-building the local source tree.
 func EnsureBinary(ctx context.Context, o Options, target, port string, p Platform) (string, error) {
 	normalize(&o)
 	remote := BinaryPath(p)
 	sshBin := tool(o, "ssh")
 	check := "test -x " + shellQuote(remote) + " && " + shellQuote(remote) + " -v"
 	if out, err := o.Runner(ctx, nil, "", sshBin, sshArgs(port, target, check)...); err == nil {
-		if strings.TrimPrefix(strings.TrimSpace(out), "dmed ") == o.Version {
+		remoteVer := strings.TrimPrefix(strings.TrimSpace(out), "dmed ")
+		if remoteVer == o.Version {
+			return remote, nil
+		}
+		// A local "dev" build has no release version to compare against: a
+		// released binary already on the remote (e.g. from GitHub) is valid.
+		if o.Version == "dev" && remoteVer != "" && remoteVer != "dev" {
 			return remote, nil
 		}
 	}
-	fmt.Fprintf(o.Err, "dmed ssh: installing dmed %s for %s/%s on %s...\n", o.Version, p.GOOS, p.GOARCH, target)
 
-	root := o.ModuleRoot
-	if root == "" {
-		var err error
-		root, err = findModuleRoot()
-		if err != nil {
-			return "", err
-		}
-	}
 	tmp, err := os.MkdirTemp("", "dmed-ssh-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
 	local := filepath.Join(tmp, path.Base(remote))
-	env := []string{"CGO_ENABLED=0", "GOOS=" + p.GOOS, "GOARCH=" + p.GOARCH}
-	if _, err := o.Runner(ctx, env, root, tool(o, "go"), "build",
-		"-ldflags", "-s -w -X main.version="+o.Version, "-o", local, "."); err != nil {
-		return "", fmt.Errorf("build %s/%s: %w", p.GOOS, p.GOARCH, err)
+
+	fmt.Fprintf(o.Err, "dmed ssh: downloading latest release for %s/%s...\n", p.GOOS, p.GOARCH)
+	version, err := o.FetchRelease(ctx, o, p, local)
+	if err != nil {
+		fmt.Fprintf(o.Err, "dmed ssh: release download failed (%v); cross-building local source...\n", err)
+		version = o.Version
+		root := o.ModuleRoot
+		if root == "" {
+			root, err = findModuleRoot()
+			if err != nil {
+				return "", err
+			}
+		}
+		env := []string{"CGO_ENABLED=0", "GOOS=" + p.GOOS, "GOARCH=" + p.GOARCH}
+		if _, err := o.Runner(ctx, env, root, tool(o, "go"), "build",
+			"-ldflags", "-s -w -X main.version="+version, "-o", local, "."); err != nil {
+			return "", fmt.Errorf("build %s/%s: %w", p.GOOS, p.GOARCH, err)
+		}
 	}
+	fmt.Fprintf(o.Err, "dmed ssh: installing dmed %s for %s/%s on %s...\n", version, p.GOOS, p.GOARCH, target)
 	if _, err := o.Runner(ctx, nil, "", sshBin, sshArgs(port, target, "mkdir -p "+shellQuote(path.Dir(remote)))...); err != nil {
 		return "", fmt.Errorf("create remote bin directory: %w", err)
 	}
-	if _, err := o.Runner(ctx, nil, "", tool(o, "scp"), scpArgs(port, local, target+":"+shellQuote(remote))...); err != nil {
+	// scp is invoked directly by Go: no POSIX shell parses this argument.
+	// Windows OpenSSH's scp.exe treats single quotes as literal filename
+	// characters, so the remote path must not be shell-quoted.
+	if _, err := o.Runner(ctx, nil, "", tool(o, "scp"), scpArgs(port, local, target+":"+remote)...); err != nil {
 		return "", fmt.Errorf("upload %s: %w", remote, err)
 	}
 	if _, err := o.Runner(ctx, nil, "", sshBin, sshArgs(port, target, "chmod 0755 "+shellQuote(remote))...); err != nil {
 		return "", fmt.Errorf("make %s executable: %w", remote, err)
 	}
 	return remote, nil
+}
+
+// fetchRelease downloads the latest GitHub release asset matching p into dest
+// and returns the release version. It uses the same release API as `dmed update`
+// (including DMED_UPDATE_URL) so the asset name and download URL cannot drift.
+func fetchRelease(ctx context.Context, o Options, p Platform, dest string) (string, error) {
+	client := o.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Minute}
+	}
+	rel, err := update.Latest(ctx, update.CheckOptions{
+		CurrentVersion: o.Version,
+		GOOS:           p.GOOS,
+		GOARCH:         p.GOARCH,
+		HTTPClient:     client,
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rel.AssetURL, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("download %s: %w", rel.AssetName, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("download %s: HTTP %d", rel.AssetName, resp.StatusCode)
+	}
+	f, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+	if err != nil {
+		return "", err
+	}
+	// Bound the download (128 MiB) so a hostile redirect cannot fill the disk.
+	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, 128<<20))
+	closeErr := f.Close()
+	if copyErr != nil {
+		return "", copyErr
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	if n == 0 {
+		return "", fmt.Errorf("download %s: empty binary", rel.AssetName)
+	}
+	return rel.Version, nil
 }
 
 // Launch attaches the remote editor to the caller's TTY. The session payload
@@ -319,6 +391,9 @@ func normalize(o *Options) {
 	}
 	if o.Executable == nil {
 		o.Executable = os.Executable
+	}
+	if o.FetchRelease == nil {
+		o.FetchRelease = fetchRelease
 	}
 	if o.Out == nil {
 		o.Out = io.Discard

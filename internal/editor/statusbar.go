@@ -208,9 +208,9 @@ func (m Model) splitIconAt(x int) statusAction {
 func (m *Model) activateSplitIcon(a statusAction) tea.Cmd {
 	switch a {
 	case actSplitV:
-		m.toggleSplitVert()
+		return m.toggleSplitVert()
 	case actSplitH:
-		m.toggleSplitHoriz()
+		return m.toggleSplitHoriz()
 	}
 	return nil
 }

@@ -110,9 +110,10 @@ subcommand,
 .Nm
 asks the remote host for its home directory and
 .Ic uname
-pair in one call, uploads a CGO-free static binary matching that platform when
-the remote copy is missing or reports a different version, and attaches the
-remote editor to the caller's terminal with
+pair in one call, downloads the latest GitHub release binary matching that
+platform (cross-building from local source when the download is unavailable)
+and uploads it when the remote copy is missing or reports a different version,
+and attaches the remote editor to the caller's terminal with
 .Ic ssh -t .
 The binary is placed in
 .Pa ~/.dmed/bin/dmed-<os>-<arch> ;

@@ -1,7 +1,9 @@
 package update
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -129,6 +131,36 @@ func TestCheckUpdate(t *testing.T) {
 	}
 	if relUpToDate != nil {
 		t.Errorf("expected nil release for up-to-date, got %+v", relUpToDate)
+	}
+}
+
+func TestLatestRequiresMatchingAsset(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(githubRelease{
+			TagName: "v0.12.0",
+			Assets:  []githubAsset{{Name: "other-asset"}},
+		})
+	}))
+	defer srv.Close()
+
+	_, err := Latest(context.Background(), CheckOptions{
+		GOOS:       "linux",
+		GOARCH:     "amd64",
+		Endpoint:   srv.URL,
+		HTTPClient: srv.Client(),
+	})
+	if !errors.Is(err, ErrNoAsset) {
+		t.Fatalf("Expected ErrNoAsset, got %v", err)
+	}
+
+	rel, err := Check(CheckOptions{
+		GOOS:       "linux",
+		GOARCH:     "amd64",
+		Endpoint:   srv.URL,
+		HTTPClient: srv.Client(),
+	})
+	if err != nil || rel != nil {
+		t.Fatalf("Check without a matching asset = %+v, %v; want nil, nil", rel, err)
 	}
 }
 

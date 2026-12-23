@@ -774,28 +774,22 @@ var editorBindings = map[string]bindingDef{
 		return nil, true
 	}, 0},
 	"ctrl+\\": {actSplitVertical, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.toggleSplitVert()
-		return nil, true
+		return m.toggleSplitVert(), true
 	}, 0},
 	"f6": {actSplitVertical, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.toggleSplitVert()
-		return nil, true
+		return m.toggleSplitVert(), true
 	}, 0},
 	"ctrl+alt+h": {actSplitHorizontal, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.toggleSplitHoriz()
-		return nil, true
+		return m.toggleSplitHoriz(), true
 	}, 0},
 	"f7": {actSplitHorizontal, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.toggleSplitHoriz()
-		return nil, true
+		return m.toggleSplitHoriz(), true
 	}, 0},
 	"ctrl+alt+p": {actPaneFocusOther, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.focusOtherPane()
-		return nil, true
+		return m.focusOtherPane(), true
 	}, 0},
 	"f8": {actPaneFocusOther, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.focusOtherPane()
-		return nil, true
+		return m.focusOtherPane(), true
 	}, 0},
 	"alt+e": {actDiagnosticNext, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.nextDiagnostic(1)
@@ -833,51 +827,40 @@ var editorBindings = map[string]bindingDef{
 		return nil, true
 	}, 0},
 	"alt+left": {actTabPrev, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.switchTab(-1)
-		return nil, true
+		return m.switchTab(-1), true
 	}, 0},
 	"alt+right": {actTabNext, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.switchTab(1)
-		return nil, true
+		return m.switchTab(1), true
 	}, 0},
 	// Alt+digit is a family, not a pattern: the nine chords are nine entries that
 	// share one action, so the tab jump is a rebindable named command like every
 	// other tab command, and the dispatch chain never parses the chord itself.
 	"alt+1": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(0)
-		return nil, true
+		return m.jumpTab(0), true
 	}, 0},
 	"alt+2": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(1)
-		return nil, true
+		return m.jumpTab(1), true
 	}, 0},
 	"alt+3": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(2)
-		return nil, true
+		return m.jumpTab(2), true
 	}, 0},
 	"alt+4": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(3)
-		return nil, true
+		return m.jumpTab(3), true
 	}, 0},
 	"alt+5": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(4)
-		return nil, true
+		return m.jumpTab(4), true
 	}, 0},
 	"alt+6": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(5)
-		return nil, true
+		return m.jumpTab(5), true
 	}, 0},
 	"alt+7": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(6)
-		return nil, true
+		return m.jumpTab(6), true
 	}, 0},
 	"alt+8": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(7)
-		return nil, true
+		return m.jumpTab(7), true
 	}, 0},
 	"alt+9": {actTabJump, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.jumpTab(8)
-		return nil, true
+		return m.jumpTab(8), true
 	}, 0},
 	"ctrl+alt+left": {actJumpBack, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		// The jump list. A terminal that cannot tell this chord from Alt+←
@@ -895,12 +878,10 @@ var editorBindings = map[string]bindingDef{
 		// hands the key to the indent below, and Windows Terminal sends Ctrl+Tab
 		// to its own tab bar, so Alt+` is the alias that always arrives (ESC +
 		// backquote) and the palette command the portable route.
-		m.mruTab()
-		return nil, true
+		return m.mruTab(), true
 	}, 0},
 	"alt+`": {actTabMru, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
-		m.mruTab()
-		return nil, true
+		return m.mruTab(), true
 	}, 0},
 	"ctrl+shift+backspace": {actEditLastChange, func(m *Model, _ tea.KeyPressMsg) (tea.Cmd, bool) {
 		// Go to the last change. On a terminal that cannot report the chord the

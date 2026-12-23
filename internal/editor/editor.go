@@ -43,9 +43,25 @@ import (
 	"dmed/internal/websearch"
 )
 
+// viewerKind names the full-screen viewer that owns a tab. An ordinary text,
+// image or Markdown tab is viewerNone. A viewer tab keeps an empty buffer; its
+// kind is what lets syncViewerToActiveTab reopen the same viewer when the tab
+// becomes active again, instead of guessing from the file extension (a .jsonl
+// file can be a table or a log depending on how it was opened).
+type viewerKind uint8
+
+const (
+	viewerNone viewerKind = iota
+	viewerHex
+	viewerSQLite
+	viewerTable
+	viewerLog
+)
+
 type tab struct {
 	buf            *buffer.Buffer
 	path           string
+	viewer         viewerKind // full-screen viewer that paints this tab; viewerNone = a normal tab
 	syntaxCached   []syntax.HighlightedLine
 	syntaxText     string
 	syntaxWant     string // text the pending pass was started for
@@ -1441,7 +1457,7 @@ func (m *Model) handleFinder(s string, msg tea.KeyPressMsg) tea.Cmd {
 		if n := len(m.finderHits); n > 0 {
 			path := m.finderHits[m.finderSel]
 			m.finderOpen = false
-			m.focusOrOpen(path)
+			return m.focusOrOpen(path)
 		} else {
 			m.finderOpen = false
 		}
