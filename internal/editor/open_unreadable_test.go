@@ -29,6 +29,7 @@ func TestOpenUnreadableFileReportsError(t *testing.T) {
 	}
 
 	m := New(root)
+	before := len(m.tabs)
 	m.openPath(p)
 	if !strings.Contains(m.msg, "open failed:") {
 		t.Fatalf("unreadable file must report the open error, got %q", m.msg)
@@ -36,7 +37,15 @@ func TestOpenUnreadableFileReportsError(t *testing.T) {
 	if strings.Contains(m.msg, "binary file not supported") {
 		t.Fatalf("unreadable file must not be called binary: %q", m.msg)
 	}
-	if len(m.tabs) != 0 {
-		t.Fatalf("an unreadable file must not get an empty tab: %+v", m.tabs)
+	// New's initial untitled tab is expected; the unreadable path must not add
+	// another one.
+	if len(m.tabs) != before {
+		t.Fatalf("unreadable file added a tab: had %d, now %d: %+v", before, len(m.tabs), m.tabs)
+	}
+	want := normalizePath(m.baseDir(), p)
+	for _, tab := range m.tabs {
+		if tab.path == want {
+			t.Fatalf("unreadable file got a tab: %+v", tab)
+		}
 	}
 }
