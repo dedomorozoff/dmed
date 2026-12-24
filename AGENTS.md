@@ -65,6 +65,17 @@ cross-build) runs on every push to `main`/`master` and every PR; keep it green.
 `COVERAGE_BASELINE` in the Makefile is the recorded total — raise it when
 coverage goes up, and only lower it deliberately.
 
+## Branching
+
+- Work happens on `dev`; changes are committed to `dev` by default, never
+  directly to `main`. `main` moves only through a pull request from `dev`.
+- Start a task by checking out `dev` (`git switch dev`); if you find the repo
+  on `main`, switch to (or create) `dev` before editing. Do not make a
+  separate feature branch unless the user asks for one — keep the work on
+  `dev` so one PR ships it.
+- Push to `origin dev` when asked, and open pull requests with `main` as the
+  base.
+
 ## Architecture
 
 The code is split into focused internal packages:
@@ -822,6 +833,13 @@ The code is split into focused internal packages:
   just read, and a bad script is an answer rather than the end of the editor.
   The virtual screen is guarded by its own mutex because the reader writes it
   while the driver reads frames.
+- `internal/elevate/` — root-owned file saves: `Save` runs the binary's
+  `--elevated-write` helper through `sudo` (passwordless `-n` first; a masked
+  prompt feeds `-S` when a password is needed), and `Apply` is the helper's
+  body — validates the original hash (stale files are refused), rewrites an
+  existing file in place so owner, mode and extended attributes survive, and
+  creates a missing one by temp-file rename. Non-Windows; the editor's
+  `sudo.go` owns the prompt, the in-flight modal and deferred quit.
 - `internal/sshcmd/` — `dmed ssh [-p port] user@host`: TUI-free remote attach.
   `Detect` asks one `ssh` call for `$HOME`, `uname -s` and `uname -m`, maps the
   answer to the Makefile's static-target allowlist and refuses anything else with
