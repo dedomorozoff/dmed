@@ -812,7 +812,9 @@ The code is split into focused internal packages:
   its tail, typed into the buffer. Single-byte chords (ctrl+letters, Enter, Esc)
   are sent as they are in either mode; only sequences change spelling.
   `ptyterm.InterpretsInput` is what tells a caller whether the platform's pty
-  parses input at all (ConPTY does, a Unix pty does not).
+  parses input at all (ConPTY does, a Unix pty does not). `Names()` is the
+  sorted list of fixed chord names `Encode` accepts; `dmed --exec --help`
+  prints it, so the reference cannot advertise a key the encoder refuses.
 - `internal/execscript/` — `dmed --exec`: the script grammar (`key`, `type`,
   `exec "<palette title>"`, `wait-for`, `screenshot`, `sleep`, `quit`), the
   parser that refuses a bad script before an editor starts, and the runner that
@@ -832,7 +834,13 @@ The code is split into focused internal packages:
   address; requests are serial so the next script can be chosen from the frame
   just read, and a bad script is an answer rather than the end of the editor.
   The virtual screen is guarded by its own mutex because the reader writes it
-  while the driver reads frames.
+  while the driver reads frames. `Help()` is the reference `dmed --exec --help`
+  (and `--listen --help`) prints without starting an editor: the steps come
+  from the grammar and the chord list from `keyseq.Names()`. The `exec` step
+  matches a palette *title*, not an action name — `editor.DumpPalette`
+  (`dmed --dump-palette`) prints the accepted titles in the configured UI
+  language; `--dump-keys actions` is for `[keys]` action names and is not a
+  list of `exec` commands.
 - `internal/elevate/` — root-owned file saves: `Save` runs the binary's
   `--elevated-write` helper through `sudo` (passwordless `-n` first; a masked
   prompt feeds `-S` when a password is needed), and `Apply` is the helper's
@@ -856,8 +864,9 @@ The code is split into focused internal packages:
   file; `DMED_REMOTE_SESSION=1` stops a Windows client from asking for Win32
   input records on behalf of a process that never requested them.
 - `main.go` — CLI entry only (`dmed [dir | files... | file:line[:col]]`, `ssh`,
-  `-h`, `-v`, `--dump-keys`, `--dump-tokens`, `--exec`/`--exec-file`, `--listen`,
-  `setup-ai`, `update`). `printHelp` is the one help text the CLI prints and the
+  `-h`, `-v`, `--dump-keys`, `--dump-tokens`, `--dump-palette`,
+  `--exec`/`--exec-file` (+ `--help`), `--listen` (+ `--help`), `setup-ai`,
+  `update`). `printHelp` is the one help text the CLI prints and the
   tests read; `win32InputAllowed` gates the 9001 private mode for remote sessions.
 - `internal/openpath/` — the one parse of `file[:line[:col]]`, TUI-free so both
   the CLI argument and a clicked `path:line` row can lean on it. It reads from

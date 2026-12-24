@@ -1,6 +1,9 @@
 package keyseq
 
-import "testing"
+import (
+	"sort"
+	"testing"
+)
 
 // The table is the inverse of internal/editor's keyOf, so what is worth
 // pinning is the spelling: every name a binding is written in also has bytes,
@@ -70,5 +73,34 @@ func TestEncode(t *testing.T) {
 func TestEncodeRefusesMultiCharacterAlt(t *testing.T) {
 	if _, ok := Encode("alt+tf"); ok {
 		t.Fatal("alt+tf encoded; a multi-key alt chord has no single encoding")
+	}
+}
+
+// The help text lists Names() as the chords `key` accepts, so every name in
+// it must actually encode, and the list must be sorted and duplicate-free: a
+// name that is advertised but refused is the exact failure the list exists to
+// prevent.
+func TestNamesAllEncode(t *testing.T) {
+	names := Names()
+	if len(names) == 0 {
+		t.Fatal("Names() is empty")
+	}
+	if !sort.StringsAreSorted(names) {
+		t.Fatalf("Names() is not sorted: %q", names)
+	}
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] {
+			t.Errorf("%q is listed twice", name)
+		}
+		seen[name] = true
+		if _, ok := Encode(name); !ok {
+			t.Errorf("Names() lists %q, which Encode refuses", name)
+		}
+	}
+	for _, want := range []string{"enter", "esc", "tab", "f1", "f12", "ctrl+space", "ctrl+up", "shift+tab"} {
+		if !seen[want] {
+			t.Errorf("Names() is missing %q", want)
+		}
 	}
 }

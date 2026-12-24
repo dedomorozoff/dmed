@@ -3,6 +3,7 @@ package editor
 import (
 	"path/filepath"
 	"sort"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -187,6 +188,33 @@ func (m Model) cmdDesc(c commandItem) string {
 		return m.t(c.desc)
 	}
 	return c.desc
+}
+
+// DumpPalette lists the palette command titles, one per line and sorted, in
+// the language the loaded config selects — the exact strings `dmed --exec`
+// passes to its `exec` step. A script cannot guess a title from an action
+// name (`file.save` is "File: Save" on screen, and localized), so the list is
+// printed rather than left to be copied by eye out of a running palette.
+// Plugin commands and run tasks are included because the palette on screen
+// offers them too; a title offered twice is printed once.
+func DumpPalette() string {
+	m := New()
+	items := m.paletteItems()
+	seen := make(map[string]bool, len(items))
+	titles := make([]string, 0, len(items))
+	for _, c := range items {
+		t := m.cmdTitle(c)
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		titles = append(titles, t)
+	}
+	sort.Strings(titles)
+	if len(titles) == 0 {
+		return ""
+	}
+	return strings.Join(titles, "\n") + "\n"
 }
 
 // paletteItems returns everything the palette can offer: the commands, and in

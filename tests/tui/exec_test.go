@@ -1,6 +1,7 @@
 package tui_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -114,6 +115,33 @@ func TestExecDrivesArrowsAndFunctionKeys(t *testing.T) {
 	}
 	if got := readFileString(t, dir, "seed.txt"); got != "one\ntwo\nthree\n" {
 		t.Fatalf("an arrow changed the file: %q\n%s", got, out)
+	}
+}
+
+// The help behind each scripting flag is the reference a script writer reads
+// instead of the source. It must answer on stdout without spawning an editor:
+// a help flag that waits for a pty is a help flag that hangs in a pipe.
+func TestScriptingHelpPrintsTheReference(t *testing.T) {
+	bin, err := binaryPath()
+	if err != nil {
+		t.Fatalf("cannot build dmed: %v", err)
+	}
+	for _, args := range [][]string{{"--exec", "--help"}, {"--exec-file", "--help"}, {"--listen", "--help"}} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+		cancel()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		for _, want := range []string{
+			"usage:", "steps:", "key <chord>", `exec "<title>"`, "wait-for <text>",
+			"screenshot <path>", "sleep <duration>", "quit", "ctrl+space",
+			"alt+<char>", "dmed --dump-palette", "--listen",
+		} {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%v help does not mention %q:\n%s", args, want, out)
+			}
+		}
 	}
 }
 

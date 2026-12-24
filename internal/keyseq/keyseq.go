@@ -15,6 +15,7 @@ package keyseq
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -174,6 +175,30 @@ func Encode(name string) ([]byte, bool) {
 		return nil, false
 	}
 	return nil, false
+}
+
+// Names returns every fixed chord name Encode accepts, sorted: the named keys
+// of the static table, their aliases and ctrl+space. The two open families —
+// ctrl+a..ctrl+z and alt+<one printable ASCII character> — are described by
+// the help text that prints this list rather than enumerated.
+//
+// It exists so the scripted driver's help lists the chords the encoder really
+// takes instead of a hand-kept copy that drifts the first time a key is added.
+func Names() []string {
+	seen := make(map[string]bool, len(static)+len(aliases)+1)
+	for name := range static {
+		seen[name] = true
+	}
+	for name := range aliases {
+		seen[name] = true
+	}
+	seen["ctrl+space"] = true
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // EncodeFor is Encode as a *terminal* has to answer, not as a keyboard does.

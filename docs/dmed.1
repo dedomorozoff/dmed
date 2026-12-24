@@ -23,6 +23,8 @@
 .Nm
 .Ic --dump-tokens
 .Nm
+.Ic --dump-palette
+.Nm
 .Ic --exec Ar script
 .Op Ar file ...
 .Nm
@@ -162,12 +164,23 @@ Print the syntax token names a
 rule may name, and below them the names that style a wrapper no terminal paints
 and are therefore refused.
 The same list the editor quotes when it refuses a line.
+.It Fl -dump-palette
+Print the palette command titles, one per line and sorted, in the editor's UI
+language.
+These are the exact titles the
+.Sy exec
+step of a script runs — the palette's title, not the action name
+.Ic --dump-keys Ar actions
+lists.
 .It Fl -exec Ar script
 Run
 .Nm
 on a script instead of on a keyboard, then exit.
 The remaining arguments are the editor's own — a directory or files — so the
 script drives the editor the shell would have opened.
+.Ic "dmed --exec --help"
+prints the steps, the quoting rules and the chord list instead of starting an
+editor.
 .It Fl -exec-file Ar path
 Read the script from
 .Ar path .
@@ -181,6 +194,9 @@ an ephemeral loopback port; the assigned address is printed as the first line
 of standard output.
 A non-loopback address is warned about on standard error, since a script can
 read the screen as well as drive it.
+.Ic "dmed --listen --help"
+prints the same reference as
+.Ic "dmed --exec --help" .
 .El
 .Sh SCRIPTED DRIVING
 .Nm
@@ -189,6 +205,9 @@ starts this same binary in a pseudo-terminal and drives it: a script names a
 step, the editor paints a frame, the driver reads it.
 That is the interface an agent gets — the alternative was a model of the
 editor, which cannot show what the real one does.
+.Ic "dmed --exec --help"
+prints the full reference — steps, quoting rules and the chord list generated
+from the key table — without starting an editor.
 Statements are separated by semicolons or newlines, a statement whose first
 non-space character is
 .Sy #
@@ -206,9 +225,9 @@ Typing opens a completion popup; the next
 .Sy exec
 closes it.
 .It Sy exec Ar "title"
-Run a palette command by its title, as
-.Ic "dmed --dump-keys" Ar actions
-lists the names of.
+Run a palette command by its exact title, as
+.Ic "dmed --dump-palette"
+prints them in the editor's UI language.
 The popup is dismissed first, and the script fails if the palette does not open
 or the list never shows the title.
 .It Sy wait-for Ar text

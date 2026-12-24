@@ -100,12 +100,19 @@ func main() {
 		case "--dump-tokens":
 			fmt.Print(syntax.DumpTokens())
 			return
+		case "--dump-palette":
+			fmt.Print(editor.DumpPalette())
+			return
 		case "--exec", "--exec-file":
 			// The script is the argument right after the flag; everything
 			// else is the editor's own (a directory, files), so a script
 			// drives the editor exactly as the shell would have opened it.
+			if len(os.Args) >= 3 && (os.Args[2] == "-h" || os.Args[2] == "--help") {
+				fmt.Print(execscript.Help())
+				return
+			}
 			if len(os.Args) < 3 {
-				fmt.Fprintf(os.Stderr, "usage: dmed %s <script> [dir | files...]\n", os.Args[1])
+				fmt.Fprintf(os.Stderr, "usage: dmed %s <script> [dir | files...]\n       dmed %s --help  for the script language\n", os.Args[1], os.Args[1])
 				os.Exit(2)
 			}
 			src := os.Args[2]
@@ -124,6 +131,10 @@ func main() {
 			// script per connection, the screen streamed back after each.
 			addr := ""
 			args := os.Args[2:]
+			if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
+				fmt.Print(execscript.Help())
+				return
+			}
 			if len(args) > 0 {
 				if a := execscript.ListenAddr(args[0]); a != "" {
 					addr = a
@@ -187,7 +198,9 @@ func printHelp(out io.Writer) {
 	fmt.Fprintln(out, "       dmed update       check GitHub for a newer release and install it")
 	fmt.Fprintln(out, "       dmed --dump-keys  print the key cheat sheet the editor shows (md|roff|actions)")
 	fmt.Fprintln(out, "       dmed --dump-tokens  print the syntax token names a [theme] rule may name")
+	fmt.Fprintln(out, "       dmed --dump-palette  print the palette command titles a script passes to exec")
 	fmt.Fprintln(out, "       dmed --exec \"<script>\" [dir | files...]  drive the editor from a script and exit")
+	fmt.Fprintln(out, "       dmed --exec --help  print the script language: steps, chords, examples")
 	fmt.Fprintln(out, "       dmed --exec-file <path> [dir | files...]  the same, with the script read from a file")
 	fmt.Fprintln(out, "       dmed --listen [host:port] [dir | files...]  keep the editor running and serve scripts over TCP (default 127.0.0.1:0)")
 	fmt.Fprintln(out, "       dmed doctor       report terminal, LSP, DAP and AI support on this machine")

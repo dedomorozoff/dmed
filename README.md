@@ -175,7 +175,9 @@ dmed setup-ai                  # AI provider setup wizard, writes ~/.dmed.conf
 dmed doctor                    # terminal, LSP, DAP and AI support on this machine
 dmed --dump-keys md            # the key cheat sheet the editor shows (md|roff|actions)
 dmed --dump-tokens             # the syntax token names a [theme] rule may name
+dmed --dump-palette            # the palette command titles a script passes to exec
 dmed --exec "key ctrl+p; ..."  # drive the editor from a script and exit
+dmed --exec --help             # the script language: steps, chords, examples
 dmed --listen [host:port]      # keep one editor running, serve scripts over TCP
 ```
 
@@ -215,8 +217,11 @@ looking at, because the following steps were written against a screen that
 does not exist. A chord with no single terminal encoding — three modifiers, a
 multi-key `alt+…`, an unknown name — is refused at parse time, before an
 editor starts, rather than sent as a guess. `dmed --exec-file script.txt`
-reads the same script from a file; `dmed --dump-keys actions` prints the
-command names `exec` accepts.
+reads the same script from a file; `dmed --exec --help` prints the full
+reference — steps, quoting rules, and the chord list generated from the key
+table. The `exec` step matches the title the `Ctrl+P` palette shows in the
+editor's UI language, not the action names `dmed --dump-keys actions` lists
+for `[keys]`: `dmed --dump-palette` prints the accepted titles.
 
 ### Driving a live editor
 
