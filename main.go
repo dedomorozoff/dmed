@@ -15,6 +15,7 @@ import (
 	"dmed/internal/config"
 	"dmed/internal/doctor"
 	"dmed/internal/editor"
+	"dmed/internal/elevate"
 	"dmed/internal/execscript"
 	"dmed/internal/setup"
 	"dmed/internal/sshcmd"
@@ -130,6 +131,18 @@ func main() {
 				}
 			}
 			runListen(addr, args)
+			return
+		case elevate.HelperFlag:
+			// Internal helper the editor runs through sudo to write a file it
+			// cannot open for writing: dmed --elevated-write <request.json>.
+			if len(os.Args) != 3 {
+				fmt.Fprintf(os.Stderr, "usage: dmed %s <request.json>\n", elevate.HelperFlag)
+				os.Exit(2)
+			}
+			if err := elevate.RunHelper(os.Args[2]); err != nil {
+				fmt.Fprintf(os.Stderr, "dmed %s: %v\n", elevate.HelperFlag, err)
+				os.Exit(1)
+			}
 			return
 		case "ssh":
 			// `ssh` is a subcommand, not a path: it attaches a remote dmed to

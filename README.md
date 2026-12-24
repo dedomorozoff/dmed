@@ -105,6 +105,7 @@ into is exactly where you cannot `apt install` a toolchain.
 - **Lua plugins**: keybindings, palette commands and events; hot-reload; built-in plugin store
 - **`dmed doctor`**: one command that reports what this machine actually has — the terminal's colour and input capabilities (truecolor, Kitty protocol, win32 input records), every language server and debug adapter on PATH with the install line for a missing one, the config files in force, and whether the configured AI endpoint answers. The AI probe dials the same endpoint the chat would.
 - **`dmed ssh [-p port] user@host`**: attach to a bare server — detect its OS/arch, upload a matching static binary if it is missing or stale, and open the remote editor in this terminal. The caller's `.dmed.conf`, key bindings, theme and AI settings travel with the session in an in-memory envelope; no config or API key is written on the remote host
+- **Root-owned files**: `Ctrl+S` on a file you can read but not write tries passwordless sudo first, then a masked password prompt on the bottom row. The write runs through `dmed --elevated-write` under sudo: it re-checks the file is still the revision you opened (refusing a stale change), rewrites it in place to keep owner, mode and labels, and works over `dmed ssh` because the helper is the remote binary.
 - **Localization** en/ru, switchable from the palette
 - **Command palette** (`Ctrl+P`/`F2`) — everything above is reachable, searchable and documented there
 
@@ -185,6 +186,8 @@ Open a file (`Ctrl+O` fuzzy finder or `Ctrl+T`), edit, `Ctrl+S` to save. `Ctrl+G
 `dmed ssh [-p port] user@host [dir | files...]` needs `ssh` and `scp` on your PATH (use `-p` for a non-default SSH port; ssh-config aliases also work). It asks the host for `$HOME`, `uname -s` and `uname -m` in one call; an unsupported pair is refused with the raw answer rather than guessed at. If the matching binary is missing or its `-v` differs from yours, dmed downloads the latest GitHub release binary for that OS/arch (falling back to a CGO-free cross-build of the local source when the download is unavailable), uploads it to `~/.dmed/bin/dmed-<os>-<arch>`, and marks it executable. The editor then runs with `ssh -t` inside your current terminal — there is no second UI or local driver to learn.
 
 Your already-resolved configuration, including the API key, `[keys]`, `[theme]`, LSP, MCP and `[run]` settings, is carried in `DMED_SESSION_CONFIG` as a checksummed in-memory envelope. On the remote it is applied after `.dmed.conf` and `DMED_*` overrides, so nothing secret is written to disk there (including on a config reload during the session). A malformed envelope is ignored as a whole. Endpoints such as `localhost` are interpreted on the remote host, as they would be for any process started there; Win32 input records are disabled for the remote session.
+
+Saving a root-owned file over `dmed ssh` (for example `/etc/nginx/nginx.conf`) uses sudo on the remote host: `Ctrl+S` asks for the password in the editor when passwordless sudo is not configured, and the uploaded binary writes the file.
 
 ### Scripting the editor
 

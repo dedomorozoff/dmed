@@ -428,6 +428,17 @@ alias or the
 .Dq View: Cycle Recent Tabs
 palette command.
 .El
+.Ss Root-owned files
+When
+.Sy Ctrl+S
+cannot write a file, dmed tries passwordless sudo and, if a password is
+needed, opens a masked prompt on the bottom row. The write runs the helper
+.Ic dmed --elevated-write Ar request
+through sudo; it re-checks that the file still matches the revision that was
+opened (a stale change is refused) and rewrites the file in place so its
+owner, mode and labels stay intact. The helper is this same binary, so over
+.Ic dmed ssh
+the save happens on the remote host.
 .Ss Splits and Panels
 .Bl -tag -width "Ctrl+Alt+P"
 .It Sy Ctrl+\e / F6

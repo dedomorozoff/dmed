@@ -47,7 +47,7 @@ var statusIconDefs = []statusIcon{
 // there. Keep this in sync with the bottom-line selection in View().
 func (m Model) statusIconsVisible() bool {
 	switch {
-	case m.promptOpen, m.promptSave, m.quitConfirm,
+	case m.promptOpen, m.promptSave, m.sudoOpen, m.sudoBusy, m.quitConfirm,
 		m.searchOpen, m.gotoOpen, m.conflictOpen, m.diffViewOpen, m.sqlOpen, m.tblOpen, m.logOpen, m.hexOpen,
 		m.finderOpen, m.paletteOpen, m.langChooserOpen, m.pluginStoreOpen,
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,

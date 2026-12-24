@@ -415,6 +415,17 @@ type Model struct {
 	promptRename    bool
 	promptRenameRel string
 
+	// Root-owned saves (see sudo.go): pendingSudo holds the bytes and path
+	// while the masked prompt is open or the helper runs; sudoOpen shows the
+	// prompt, sudoBusy blocks keys until sudoSaveMsg arrives.
+	sudoOpen     bool
+	sudoBusy     bool
+	sudoIn       []rune
+	pendingSudo  *sudoSaveState
+	elevatedSave func(path string, orig []byte, origExists bool, newData []byte, password string) error
+	// writeFile is the test seam for the plain save; nil uses os.WriteFile.
+	writeFile func(path string, data []byte, perm os.FileMode) error
+
 	finderOpen  bool
 	finderQ     []rune
 	finderFiles []string
@@ -1396,6 +1407,14 @@ func normalizePaste(s string) string {
 // keys land (see handleKey routing), and falls back to the editor buffer.
 func (m *Model) pasteInput(text string) {
 	text = normalizePaste(text)
+	if m.sudoOpen || m.sudoBusy {
+		if m.sudoOpen && !m.sudoBusy {
+			if pass := strings.TrimRight(text, "\r\n"); pass != "" {
+				m.sudoIn = append(m.sudoIn, []rune(pass)...)
+			}
+		}
+		return
+	}
 	switch {
 	case m.aiCfgEdit:
 		m.aiCfgIn = append(m.aiCfgIn, []rune(text)...)
@@ -1960,6 +1979,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		m.updateStatusHover(msg)
+	case sudoSaveMsg:
+		return m, m.handleSudoSaveMsg(msg)
 	case tea.PasteMsg:
 		if text := msg.String(); text != "" {
 			if t := m.cur(); t != nil && t.img != nil {

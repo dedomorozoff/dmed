@@ -211,7 +211,7 @@ func (m Model) contextBottomExtraRows() int {
 		m.askReq != nil,
 		m.aiInlineOpen, m.aiInlineBusy, m.aiFixOpen, m.aiFixBusy,
 		m.aiFixReviewMode, m.conflictOpen, m.treeConfirm != "", m.quitConfirm,
-		m.aiConsentOpen, m.aiCfgOpen, m.promptSave, m.promptOpen,
+		m.aiConsentOpen, m.aiCfgOpen, m.sudoOpen, m.sudoBusy, m.promptSave, m.promptOpen,
 		m.searchOpen, m.gotoOpen, m.lspRenameOpen, m.lspAddOpen, m.lspInstallConfirm, m.hoverOpen, m.sigOpen:
 		return 1
 	case m.gitInputMode():
@@ -309,6 +309,8 @@ func (m Model) contextBottomRow() string {
 		return m.gitLine()
 	} else if m.gitOpen && m.gitMode == gitModeBranch {
 		return m.gitBranchLine()
+	} else if m.sudoOpen || m.sudoBusy {
+		return m.sudoLine()
 	} else if m.promptSave {
 		return m.saveLine()
 	} else if m.promptOpen {
@@ -3404,7 +3406,7 @@ func (m Model) statusBar() string {
 		}
 	}
 	hint := ""
-	if !m.promptOpen && !m.promptSave && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.sqlOpen && !m.tblOpen && !m.logOpen && !m.hexOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
+	if !m.promptOpen && !m.promptSave && !m.sudoOpen && !m.sudoBusy && !m.quitConfirm && !m.finderOpen && !m.searchOpen && !m.gotoOpen && !m.gitOpen && !m.conflictOpen && !m.diffViewOpen && !m.sqlOpen && !m.tblOpen && !m.logOpen && !m.hexOpen && !m.termOpen && !m.chatOpen && !m.aiInlineOpen && !m.aiInlineBusy && !m.aiReviewMode && !m.aiFixOpen && !m.aiFixBusy && !m.aiFixReviewMode && !m.aiConsentOpen && !m.aiCfgOpen && !m.helpOpen && !m.projSearchOpen && !m.lspRenameOpen && !m.lspAddOpen && !m.lspInstallConfirm && !m.lspInstallPickOpen && !m.lspActionsOpen && !m.hoverOpen && !m.refsOpen && !m.outlineOpen && !(m.agentOpen && m.agentFocus) && !m.agentReviewMode {
 		hint = m.t("")
 		// A Markdown tab shown as source carries its own affordance: the file is
 		// prose displayed as bytes, and the chord that renders it belongs beside

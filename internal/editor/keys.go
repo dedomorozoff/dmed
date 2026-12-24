@@ -1109,6 +1109,13 @@ func (m *Model) runBinding(table map[string]bindingDef, s string, msg tea.KeyPre
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	msg, s := keyOf(msg)
 
+	// The sudo password prompt is modal ahead of everything else — macros,
+	// completion, global chords — so a typed password can never land in the
+	// buffer or be recorded into a macro.
+	if m.sudoOpen || m.sudoBusy {
+		return m.handleSudoPrompt(s, msg)
+	}
+
 	// The PTY owns input while the panel is focused. Alt+T closes the panel
 	// from anywhere; clicking the editor or the chat rail takes focus back,
 	// so the editor and chat keep working while the terminal stays open.
@@ -1282,6 +1289,9 @@ func (m *Model) dispatchPanes(s string, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	if m.promptOpen {
 		return m.handlePrompt(s, msg), true
+	}
+	if m.sudoOpen || m.sudoBusy {
+		return m.handleSudoPrompt(s, msg), true
 	}
 	if m.promptSave {
 		return m.handleSavePrompt(s, msg), true

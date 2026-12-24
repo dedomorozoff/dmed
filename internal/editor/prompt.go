@@ -124,16 +124,25 @@ func (m *Model) handleSavePrompt(s string, msg tea.KeyPressMsg) tea.Cmd {
 				}
 			}
 			text := m.textForDisk(t)
-			if err := os.WriteFile(t.path, []byte(text), 0o644); err != nil {
-				m.msg = m.t("msg.save_failed", err.Error())
-				return nil
-			}
-			t.buf.MarkSaved()
-			m.msg = m.t("msg.saved")
-			if m.pendingQuit {
+			out := m.writeSaveText(t.path, text)
+			switch out {
+			case saveOK, saveOKSudo:
+				t.buf.MarkSaved()
+				if out == saveOKSudo {
+					m.msg = m.t("msg.saved_sudo")
+				} else {
+					m.msg = m.t("msg.saved")
+				}
+				if m.pendingQuit {
+					m.pendingQuit = false
+					m.shutdown()
+					return tea.Quit
+				}
+			case savePending:
+				// the sudo password prompt owns the save; pendingQuit stays
+				// set so the success reply quits when the bytes land.
+			case saveFailed:
 				m.pendingQuit = false
-				m.shutdown()
-				return tea.Quit
 			}
 		}
 	case "save-prompt.erase":

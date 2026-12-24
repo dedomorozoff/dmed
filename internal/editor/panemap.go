@@ -103,6 +103,12 @@ var paneCommands = map[paneID][]paneCommand{
 		{act: "save-prompt.run", chords: []string{"enter"}},
 		{act: "save-prompt.erase", chords: []string{"backspace"}, flags: protected},
 	},
+	// sudo-prompt: the masked password for a save that needs root.
+	"sudo-prompt": {
+		{act: "sudo-prompt.close", chords: []string{"esc"}, flags: protected},
+		{act: "sudo-prompt.run", chords: []string{"enter"}},
+		{act: "sudo-prompt.erase", chords: []string{"backspace"}, flags: protected},
+	},
 	// goto
 	"goto": {
 		{act: "goto.close", chords: []string{"esc"}, flags: protected},

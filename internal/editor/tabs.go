@@ -359,9 +359,10 @@ func (m *Model) handleQuitConfirm(s string, msg tea.KeyPressMsg) tea.Cmd {
 		}
 		closeOnly := m.quitTab
 		cmd := m.saveActive()
-		if len(m.formatSavePaths) > 0 {
-			// [editor] format_on_save: the bytes are not on disk yet, so the
-			// quit waits for the formatter with everything it owes remembered.
+		if len(m.formatSavePaths) > 0 || m.hasPendingSudo() {
+			// [editor] format_on_save or a root-owned save: the bytes are not
+			// on disk yet, so the quit waits for the formatter/helper with
+			// everything it owes remembered.
 			m.deferQuit = !closeOnly
 			m.deferCloseTab = closeOnly
 			m.deferClosePath = t.path
@@ -510,17 +511,23 @@ func (m *Model) saveActive() tea.Cmd {
 	return nil
 }
 
-// saveTab writes one tab's bytes and marks it saved.
+// saveTab writes one tab's bytes and marks it saved. A root-owned file runs
+// through writeSaveText: passwordless sudo saves at once, otherwise the
+// masked prompt opens and the tab stays dirty until the helper answers.
 func (m *Model) saveTab(t *tab) {
 	text := m.textForDisk(t)
-	if err := os.WriteFile(t.path, []byte(text), 0o644); err != nil {
-		m.msg = m.t("msg.save_failed", err.Error())
-		return
-	}
-	t.buf.MarkSaved()
-	m.msg = m.t("msg.saved")
-	if m.plugins != nil {
-		m.plugins.Emit(m, "save")
+	out := m.writeSaveText(t.path, text)
+	switch out {
+	case saveOK, saveOKSudo:
+		t.buf.MarkSaved()
+		if out == saveOKSudo {
+			m.msg = m.t("msg.saved_sudo")
+		} else {
+			m.msg = m.t("msg.saved")
+		}
+		if m.plugins != nil {
+			m.plugins.Emit(m, "save")
+		}
 	}
 }
 
@@ -551,7 +558,7 @@ func (m *Model) finishFormatSave(path string) tea.Cmd {
 // write still in flight loses exactly the edit the human just agreed to save.
 // Without a deferred answer it does nothing.
 func (m *Model) runDeferredQuit() tea.Cmd {
-	if len(m.formatSavePaths) > 0 {
+	if len(m.formatSavePaths) > 0 || m.hasPendingSudo() {
 		return nil
 	}
 	quit, closeTab, path := m.deferQuit, m.deferCloseTab, m.deferClosePath
